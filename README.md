@@ -8,7 +8,7 @@
 > **v4.1 起接入真实气象**：联网拉取 Open-Meteo 逐时辐照/温度，按 12 个月典型日驱动光储模拟，
 > 并给出组件温度折损、逆变器容配比削峰、系统损失拆解与三策略对比。
 
-[![Platform](https://img.shields.io/badge/platform-Windows-blue)](https://github.com/fangyuan7577/fangyuan7577-pv-calc/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows-blue)](https://github.com/fangyuan7577/pv-calc/releases)
 [![Python](https://img.shields.io/badge/python-3.13-3776AB)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -378,8 +378,8 @@ SOCₜ₊₁   = SOCₜ + 充电量×η_c − 放电量/η_d
 
 ```bash
 # 1. 克隆
-git clone https://github.com/fangyuan7577/fangyuan7577-pv-calc.git
-cd fangyuan7577-pv-calc
+git clone https://github.com/fangyuan7577/pv-calc.git
+cd pv-calc
 
 # 2. 建虚拟环境
 python -m venv .venv
@@ -483,7 +483,7 @@ A：`app.log` 与 `projects.db`、`draft.json` 同级（开发环境在 `src/`�
 
 ## 反馈
 
-发现 Bug 或有功能建议，欢迎提 [Issue](https://github.com/fangyuan7577/fangyuan7577-pv-calc/issues)。
+发现 Bug 或有功能建议，欢迎提 [Issue](https://github.com/fangyuan7577/pv-calc/issues)。
 
 ---
 

@@ -315,7 +315,7 @@ class WeatherWorker(QThread):
 APP_VERSION = "4.2.0"
 APP_VERSION_DISPLAY = "v" + ".".join(APP_VERSION.split(".")[:2])   # 形如 v4.1
 GITHUB_OWNER = "fangyuan7577"
-GITHUB_REPO = "fangyuan7577-pv-calc"
+GITHUB_REPO = "pv-calc"
 
 
 def _parse_version(text: str) -> tuple[int, ...]:

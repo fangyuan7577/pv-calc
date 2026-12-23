@@ -5,8 +5,8 @@
 ## 开发环境
 
 ```bash
-git clone https://github.com/fangyuan7577/fangyuan7577-pv-calc.git
-cd fangyuan7577-pv-calc
+git clone https://github.com/fangyuan7577/pv-calc.git
+cd pv-calc
 python -m venv .venv
 .venv\Scripts\activate            # Windows
 pip install -r src/requirements-lock.txt -r src/requirements-dev.txt
