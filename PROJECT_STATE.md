@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准） |
+| 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准）；v4.2 已发布（tag `v4.2`），本轮改动累积至 Unreleased |
 | 分支 | `main` |
-| 测试 | 约 381 个 `def test_`（交接说明记 396 用例），`pytest -q` 全绿（以实跑为准） |
+| 测试 | 397 个 `def test_`，`pytest -q` 全绿（2026-12-23 实跑 397 passed） |
 | 环境 | 项目内 `.venv/`（Python 3.13，`pip install -r src/requirements.txt -r src/requirements-dev.txt`）；测试在 `src/`，`pytest.ini` 也在 `src/`，conftest 已设 offscreen |
 | CI | `.github/workflows/build-windows.yml`：push main 只跑 pytest；打 `v*` 才 build + Release |
 | 基线自检 | `cd src; ..\.venv\Scripts\python.exe -m compileall .` 通过；中文源码无 `\ufffd` |
@@ -46,10 +46,11 @@ src/charts.py, style.qss, font_setup.py, applog.py  界面/样式/字体/日志
 tests: src/test_*.py（17 个测试文件）
 ```
 
-## 5. 自动改进循环启动前的基线
+## 5. 上一轮自动改进循环结果（2026-12-23）
 
-- 尚未开始自动迭代（本文件为种子文档，由审计清单生成）。
-- 已登记真实缺陷（见 NEXT_PROMPT 首个主目标）：离线时 `_apply_income`/导出 CSV 用 `annualize`×365、面板用 `annualize_days`（SOC 结转）→ 离线等效电价偏高约 20–25%，口径不一致。
+- **D2 离线年值口径统一（已完成）**：光储页 `run()` 缓存 `_year_result`，`_apply_income`（应用收益）与 `_export_csv` 复用同一份年值；此前二者用 `annualize(单日)×365`（SOC 不跨日结转）比面板摘要（`annualize_days` 连续 365 天 SOC 结转）偏高，「应用收益」折算等效电价与摘要「综合套利收益」对不上。新增回归 `test_gui_storage.py::test_light_storage_offline_year_value_consistent`。
+- 次目标完成：`main_window.py` 联网取数日志 `print`→`applog`；README 容配比问答游离反引号清理。
+- 测试 396→397 全绿；`compileall` 通过；中文源码无 `\ufffd`。
 
 ## 6. 功能实现程度（如实）
 
@@ -58,6 +59,6 @@ tests: src/test_*.py（17 个测试文件）
 
 ## 7. 待办 / 可继续方向
 
-- D2 离线年值口径统一（NEXT_PROMPT 主目标）。
-- GUI 离屏测试补充、关键路径 `except: pass` 加 applog 日志（降级可见）、删除调试 print。
+- 降级可见（AGENTS.md 7.5）：`main_window.py` 关键路径 `except: pass` 补 `applog` 日志（下一轮主目标）。
+- GUI 离屏测试补充（反算弹窗、预设应用等主路径）。
 - 物理/财务模型增强（POA、负荷模板、蒙特卡洛相关性、税务）——均需用户授权。

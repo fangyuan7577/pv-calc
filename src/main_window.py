@@ -2290,7 +2290,12 @@ class MainWindow(QMainWindow):
         self._hourly_weather = hourly_profile
         # 记录本地的温度，供 on_calc 的温度折损（由 calculator.yearly_generation 承担）
         self._local_temperature = avg_tmax
-        print(f"[Open-Meteo] 城市：{city}  经纬度：({lat}, {lon})  日均最高温：{avg_tmax:.1f}℃")
+        try:
+            applog.get_logger().info(
+                "[Open-Meteo] 城市：%s 经纬度：(%.4f, %.4f) 日均最高温：%.1f℃",
+                city, lat, lon, avg_tmax)
+        except Exception:
+            pass
 
         # ---- 1) 经纬度只读回填 ----
         self.latlon_display.setText(f"{lat:.4f}, {lon:.4f}")
@@ -4400,6 +4405,10 @@ class LoadStoragePanel(QWidget):
         self._hourly_weather = None
         self._weather_months: list = []
         self._months_result = None
+        # 年值缓存：_run 算出的「实际年值」（离线=annualize_days 连续 365 天 SOC
+        # 结转；联网=simulate_months 季节口径）。摘要、应用收益、导出 CSV 统一复用它，
+        # 避免离线时用 annualize(单日)×365（SOC 不跨日结转）导致口径不一致。
+        self._year_result = None
         self._waterfall = None
         self._strategies = None
 
@@ -5037,6 +5046,8 @@ class LoadStoragePanel(QWidget):
                 pv_daily = sum(pv)
 
             batt_income = yr["arbitrage"] - yr0["arbitrage"]
+            # 缓存实际年值，供「应用收益」「导出 CSV」复用，保证三处口径一致
+            self._year_result = yr
             eco = load_storage.battery_economics(
                 cap_b, yr["discharge"], batt_income,
                 float(self.sp_batt_cost.value()),
@@ -5516,6 +5527,10 @@ class LoadStoragePanel(QWidget):
             return
         if self._months_result:
             yr = self._months_result
+        elif self._year_result is not None:
+            # 复用 _run 缓存的连续 365 天（SOC 跨日结转）年值，
+            # 与摘要/导出 CSV 同一口径；不再用 annualize(单日)×365。
+            yr = self._year_result
         else:
             yr = load_storage.annualize(self._day_result)
         p = self.owner.collect()
@@ -5581,9 +5596,12 @@ class LoadStoragePanel(QWidget):
                 w.writerow([])
                 w.writerow(["年化汇总", "值"])
                 yr = (self._months_result
-                      if self._months_result else load_storage.annualize(day))
+                      if self._months_result
+                      else (self._year_result
+                            if self._year_result is not None
+                            else load_storage.annualize(day)))
                 w.writerow(["口径", "季节/逐时" if self._months_result
-                            else "典型日×365"])
+                            else "连续365天(SOC跨日结转)"])
                 for k, lab in (("self_use", "自发自用(kWh)"),
                                ("export", "余电上网(kWh)"),
                                ("grid_import", "电网购电(kWh)"),

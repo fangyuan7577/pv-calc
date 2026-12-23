@@ -62,6 +62,7 @@
 |---|---|---|---|
 | U1 | 负荷曲线解析（24 点 / 96 点聚合 / 模板回落） | `LightStoragePanel._get_load_curve` | `test_load_curve.py::test_96_points_aggregated_to_24`、`test_24_points_used_directly`、`test_empty_falls_back_to_profile` |
 | U2 | 口径提示（容配比极端/峰谷价差/电池偏大/等效小时越界） | `LightStoragePanel._collect_advisories` | `test_advisories.py::*` |
+| U3 | 光储年值三处统一（摘要=应用收益=导出 CSV，E7 口径一致） | `LightStoragePanel.run` 缓存 `_year_result` → `_apply_income` / `_export_csv` 复用 | `test_gui_storage.py::test_light_storage_offline_year_value_consistent` |
 
 ## 六、边界回归清单（当前已知边界值）
 
