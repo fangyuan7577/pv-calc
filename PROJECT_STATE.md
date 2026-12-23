@@ -1,0 +1,63 @@
+# PROJECT_STATE — 项目当前状态（交接用）
+
+> 初始化于自动改进循环启动时。**易腐烂字段（HEAD / 用例数）每轮前用命令重新核对。**
+> 核对命令：`git log --oneline -1`、`cd src; ..\.venv\Scripts\python.exe -m pytest -q`
+
+## 1. 项目定位
+
+《光伏项目收益测算器（pv-calc）》：PySide6 Windows 桌面「售前快速估算工具」。
+输入装机容量、日照/辐照、电价、投资等前期参数，测算 IRR / NPV / LCOE / 回收期 / 逐年现金流 / 光储模拟 / 蒙特卡洛 / HTML 报告。
+**定位钉死为前期估算，不替代 PVsyst/SAM**（README 顶部 / 报告页眉 / 关于窗三处声明，勿删）。
+
+## 2. 当前状态
+
+| 项 | 值 |
+|---|---|
+| 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准） |
+| 分支 | `main` |
+| 测试 | 约 381 个 `def test_`（交接说明记 396 用例），`pytest -q` 全绿（以实跑为准） |
+| 环境 | 项目内 `.venv/`（Python 3.13，`pip install -r src/requirements.txt -r src/requirements-dev.txt`）；测试在 `src/`，`pytest.ini` 也在 `src/`，conftest 已设 offscreen |
+| CI | `.github/workflows/build-windows.yml`：push main 只跑 pytest；打 `v*` 才 build + Release |
+| 基线自检 | `cd src; ..\.venv\Scripts\python.exe -m compileall .` 通过；中文源码无 `\ufffd` |
+
+## 3. 关键指标 / 口径（详见 README §12 与 docs/FORMULAS.md）
+
+- 电价：省级燃煤发电基准价（元/kWh，含税，上网侧），31 省约 357 市；河北拆冀北/冀南、内蒙拆蒙东/蒙西。
+- ⚠ 待核：陕西 0.3545（多来源）、西藏（无常规燃煤基准价，留空）；**禁止自行估算/改价**。
+- 温度两套口径：主界面「日均最高温×0.4%」近似；光储逐时 NOCT。
+- 已知偏乐观项：储能无衰减/更换成本；LCOE 未含逆变器更换/保险/清洗；税前、全自有资金。
+
+## 4. 目录 / 关键文件
+
+```
+src/calculator.py      财务核心（发电量/衰减/净收益/回收期/IRR/NPV/动态回收/LCOE）★禁改
+src/solar_model.py     光伏物理（NOCT 温度、温度折损、逆变器容配比削峰、损失瀑布）★需授权
+src/load_storage.py    光储逐时能量流、季节/离线年化、储能经济性、三策略 ★需授权
+src/montecarlo.py      蒙特卡洛风险模拟 ★需授权
+src/decision.py        绿证/碳收益、目标 IRR 反算
+src/main_window.py     PySide6 界面（约 5600 行，禁止整读，grep 定位）
+src/prices.py + pricing_data.json  电价数据层 ★禁改
+src/report_generator.py  HTML/CSV 报告导出 ★禁改
+src/validators.py      校验边界 ★禁改
+src/preset_store.py    预设库 + 地区资源区/省份映射
+src/batch_excel.py     批量测算
+src/storage.py         SQLite 历史项目持久化 ★禁改
+src/charts.py, style.qss, font_setup.py, applog.py  界面/样式/字体/日志
+tests: src/test_*.py（17 个测试文件）
+```
+
+## 5. 自动改进循环启动前的基线
+
+- 尚未开始自动迭代（本文件为种子文档，由审计清单生成）。
+- 已登记真实缺陷（见 NEXT_PROMPT 首个主目标）：离线时 `_apply_income`/导出 CSV 用 `annualize`×365、面板用 `annualize_days`（SOC 结转）→ 离线等效电价偏高约 20–25%，口径不一致。
+
+## 6. 功能实现程度（如实）
+
+- 核心测算 / 报告 / 光储 / 蒙特卡洛：已接入主流程。
+- POA 倾斜面转换、负荷 CSV 导入、周末/节假日负荷、多变量相关蒙特卡洛、税务/融资：**未实现/未接入**（见 README §12、交接说明 §8）。
+
+## 7. 待办 / 可继续方向
+
+- D2 离线年值口径统一（NEXT_PROMPT 主目标）。
+- GUI 离屏测试补充、关键路径 `except: pass` 加 applog 日志（降级可见）、删除调试 print。
+- 物理/财务模型增强（POA、负荷模板、蒙特卡洛相关性、税务）——均需用户授权。
