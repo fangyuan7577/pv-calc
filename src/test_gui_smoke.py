@@ -38,3 +38,24 @@ def test_gui_calls_calculator_not_inline():
                  "price * ", "** (n - 2)", "cumsum"]
     for f in forbidden:
         assert f not in src, f"UI 层出现公式片段：{f}"
+
+
+def test_growth_controls_wired_into_collect_and_result(win):
+    """电价/运维年增长控件应进入 collect()，并实际改变结果（默认 0 不受影响）。"""
+    p0 = win.collect()
+    assert p0["price_growth_pct"] == 0.0
+    assert p0["opex_growth_pct"] == 0.0
+
+    win.on_calc()
+    irr_flat = win.result.toPlainText()
+
+    # 电价年增长 +3%：IRR 应变化（通常上升），结果文本随之不同
+    win.price_growth.setValue(3.0)
+    win.on_calc()
+    irr_grown = win.result.toPlainText()
+    assert irr_grown != irr_flat
+    assert "IRR" in irr_grown
+
+    # 运维年增长应体现在 collect 中
+    win.opex_growth.setValue(2.0)
+    assert win.collect()["opex_growth_pct"] == 2.0

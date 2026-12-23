@@ -14,16 +14,17 @@
 | F1 | 首年发电量 `E₁ = C×H×PR` | `first_year_generation()` | `test_calculator.py::test_first_year_generation`、`test_capacity_lower_bound`、`test_capacity_upper_bound`、`test_invalid_inputs_raise` |
 | F2 | 逐年发电量与衰减 `Eₙ = E₁×(1−d1)×(1−d2)^(n−2)` | `yearly_generation()` | `test_calculator.py::test_year1_no_decay`、`test_year2_decay`、`test_year3_decay`、`test_zero_decay_constant` |
 | F3 | 温度折损（日均最高温近似，>25℃ 每度 0.4%，下限 0.5） | `yearly_generation(peak_temp_c=)`、`temperature_loss_factor()` | `test_calculator.py::test_temperature_loss_factor_*`、`test_yearly_generation_with_temp` |
-| F4 | 逐年净收益 `netₙ = Eₙ×p − O` | `yearly_net_income()` | `test_model_fixes.py` 间接覆盖；`test_calculator.py::test_compute_project_basic_fields` |
+| F4 | 逐年净收益 `netₙ = Eₙ×p×(1+g_p)^(n-1) − O×(1+g_o)^(n-1)`（默认 g_p=g_o=0 即 `Eₙ×p − O`） | `yearly_net_income(price_growth_pct=, opex_growth_pct=)` | `test_growth.py::test_yearly_net_income_default_equals_legacy`、`test_yearly_net_income_price_growth_formula`、`test_yearly_net_income_opex_growth_formula`；`test_calculator.py::test_compute_project_basic_fields` |
 | F5 | 累计现金流 `cumₙ = −I + Σ net` | `cumulative_cashflow()` | `test_calculator.py::test_cumulative_cashflow_start_negative` |
 | F6 | 静态回收期（线性插值） | `static_payback()` | `test_calculator.py::test_payback_interpolation`、`test_negative_income_payback_none` |
 | F7 | IRR（NPV=0） | `calculate_irr()`（numpy_financial） | `test_calculator.py::test_irr_known_value`、`test_irr_zero_investment` |
 | F8 | NPV `= −I + Σ net/(1+r)ⁿ` | `npv()` | `test_calculator.py::test_npv_zero_at_irr`、`test_npv_positive_when_return_exceeds_discount`、`test_npv_negative_when_investment_huge` |
 | F9 | 动态回收期（折现，线性插值） | `dynamic_payback()` | `test_calculator.py::test_dynamic_payback_later_than_static` |
-| F10 | LCOE `= (I + Σ O/(1+r)ⁿ)/(Σ Eₙ/(1+r)ⁿ)` | `lcoe()` | `test_calculator.py::test_lcoe_between_zero_and_price_and_decreasing_with_generation` |
+| F10 | LCOE `= (I + Σ O×(1+g_o)^(n-1)/(1+r)ⁿ)/(Σ Eₙ/(1+r)ⁿ)`（默认 g_o=0） | `lcoe(opex_growth_pct=)` | `test_calculator.py::test_lcoe_between_zero_and_price_and_decreasing_with_generation`；`test_growth.py::test_opex_growth_lowers_irr_and_raises_lcoe` |
+| F10b | 电价/运维年增长（可选，默认 0=多年不变；净收益与 LCOE 同步） | `compute_project()`（读 `p["price_growth_pct"]`/`p["opex_growth_pct"]`） | `test_growth.py::test_compute_project_default_matches_no_growth_keys`、`test_price_growth_raises_irr_and_npv`、`test_opex_growth_lowers_irr_and_raises_lcoe`；`test_gui_smoke.py::test_growth_controls_wired_into_collect_and_result` |
 | F11 | 统一入口（聚合 F1–F10） | `compute_project()` | `test_calculator.py::test_compute_project_basic_fields`、`test_compute_project_irr_and_payback_consistent`、`test_compute_project_exposes_new_metrics_and_rate`、`test_model_fixes.py::test_compute_project_reads_peak_temp_from_params` |
-| F12 | 目标 IRR 反算 `I_max`、`p_min` | `decision.py::max_investment_for_target_irr`、`min_price_for_target_irr`、`verify_target_irr` | `test_decision.py`（反算自洽、NPV≤0 边界） |
-| F13 | 电价敏感度（±20%） | `sensitivity_irr()` | `test_calculator.py::test_sensitivity_irr_monotonic_and_length` |
+| F12 | 目标 IRR 反算 `I_max`、`p_min`（含电价/运维年增长） | `decision.py::max_investment_for_target_irr`、`min_price_for_target_irr`、`verify_target_irr` | `test_decision.py`（反算自洽、NPV≤0 边界）；`test_growth.py::test_reverse_calc_*_consistent_with_growth`、`test_reverse_calc_growth_changes_limits` |
+| F13 | 电价敏感度（±20%，透传年增长） | `sensitivity_irr()` | `test_calculator.py::test_sensitivity_irr_monotonic_and_length`；`test_growth.py::test_sensitivity_irr_respects_price_growth` |
 | F14 | 环保效益（CO₂ / 植树） | `environmental_benefit()` | `test_calculator.py` 相关；`test_decision.py`（绿证） |
 
 ## 二、光伏物理（`src/solar_model.py`）

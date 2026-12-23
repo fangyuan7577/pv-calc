@@ -17,6 +17,8 @@ PARAM_LABELS = {
     "investment": "总投资 (元)",
     "opex": "年运维成本 (元/年)",
     "years": "测算年限 (年)",
+    "price_growth_pct": "电价年增长率 (%)",
+    "opex_growth_pct": "运维年增长率 (%)",
 }
 
 
@@ -27,6 +29,15 @@ def _compute(params: dict) -> dict:
     因此报告与主页面温度折损口径一致，不会出现「同一项目两处数字不同」。
     """
     return compute_project(params)
+
+
+def _normalize_params(params: dict) -> dict:
+    """补齐可选参数键（电价/运维年增长率默认 0），使直接调用导出 API 的
+    外部/测试代码即使不传这两项也能正常渲染，且显示为「0（多年不变）」。"""
+    p = dict(params)
+    p.setdefault("price_growth_pct", 0.0)
+    p.setdefault("opex_growth_pct", 0.0)
+    return p
 
 
 def _decay_text(params: dict, year: int) -> str:
@@ -84,6 +95,7 @@ def export_csv(params: dict, out_path: str | Path) -> Path:
     """导出 CSV：UTF-8 with BOM，Excel 打开中文不乱码"""
     out = Path(out_path)
     _ensure_parent(out)
+    params = _normalize_params(params)
     r = _compute(params)
 
     with out.open("w", encoding="utf-8-sig", newline="") as f:
@@ -132,6 +144,7 @@ def export_html(params: dict, out_path: str | Path,
     """
     out = Path(out_path)
     _ensure_parent(out)
+    params = _normalize_params(params)
     r = _compute(params)
 
     def esc(v):
@@ -153,6 +166,21 @@ def export_html(params: dict, out_path: str | Path,
                     if r.get("dynamic_payback") is not None else "无法回收")
     lcoe_txt = f"{r['lcoe']:.4f} 元/kWh" if r.get("lcoe") is not None else "—"
     rate_pct = f"{(r.get('discount_rate') or 0) * 100:.1f}%"
+
+    # 电价 / 运维年增长口径（0 表示多年不变），用于假设卡片文案
+    gp = float(params.get("price_growth_pct") or 0.0)
+    go = float(params.get("opex_growth_pct") or 0.0)
+    if gp != 0 or go != 0:
+        income_bullet = (
+            f"按首年发电量测算；电价按 <b>{gp:+.2f}%/年</b>、"
+            f"运维按 <b>{go:+.2f}%/年</b> 逐年增长（不含补贴与绿证以外的政策收益）。")
+        cost_bullet = (
+            f"年运维首年 {params.get('opex', 0):,.0f} 元，之后按 {go:+.2f}%/年 递增；"
+            "不含保险、清洗、逆变器更换等一次性成本。")
+    else:
+        income_bullet = ("按首年发电量与单一结算电价测算，电价与运维多年不变"
+                         "（不含补贴与绿证以外的政策收益）。")
+        cost_bullet = ("年运维成本恒定，不含通胀、保险、清洗、逆变器更换等。")
 
     # 评级（与软件红绿灯同口径）
     try:
@@ -390,9 +418,9 @@ def export_html(params: dict, out_path: str | Path,
     </p>
     <ul style="margin:0 0 8px;padding-left:20px;line-height:1.7">
       <li><b>口径</b>：税前、全自有资金（不含融资杠杆与建设期利息），期末不计残值。</li>
-      <li><b>收入</b>：按首年发电量与单一结算电价测算，不含电价逐年调整、补贴与绿证以外的政策收益。</li>
+      <li><b>收入</b>：{income_bullet}</li>
       <li><b>发电量</b>：首年发电量 = 装机容量 × 等效满发小时 × 系统效率；逐年按首年衰减率与后续年衰减率递减。</li>
-      <li><b>成本</b>：年运维成本恒定，不含通胀、保险、清洗、逆变器更换等。</li>
+      <li><b>成本</b>：{cost_bullet}</li>
       <li><b>温度</b>：主测算按当地日均最高温近似折损（&gt;25℃ 每度 0.4%）；光储页采用逐时 NOCT 模型。</li>
       <li><b>指标</b>：IRR 为项目内部收益率；NPV 与动态回收期按 {rate_pct} 折现；LCOE 为平准化度电成本。</li>
     </ul>

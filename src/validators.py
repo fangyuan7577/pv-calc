@@ -16,4 +16,11 @@ def validate_inputs(p: dict) -> dict[str, str]:
     check("investment", p["investment"] > 0, "总投资必须 > 0")
     check("opex", p["opex"] >= 0, "年运维成本不能为负")
     check("years", 1 <= p["years"] <= 30, "测算年限需在 1–30 年")
+    # 电价/运维年增长率（可选键，缺省视为 0）：允许小幅负增长，上限 20%/年
+    if "price_growth_pct" in p:
+        check("price_growth_pct", -10 <= p["price_growth_pct"] <= 20,
+              "电价年增长率需在 -10%–20%")
+    if "opex_growth_pct" in p:
+        check("opex_growth_pct", -10 <= p["opex_growth_pct"] <= 20,
+              "运维年增长率需在 -10%–20%")
     return errors

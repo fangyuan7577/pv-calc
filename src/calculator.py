@@ -48,9 +48,26 @@ def yearly_generation(capacity_kw, eq_hours, pr,
     return gens
 
 
-def yearly_net_income(generations, price, opex) -> list[float]:
-    """逐年净收益(元) = 发电量 × 电价 - 年运维成本"""
-    return [g * price - opex for g in generations]
+def yearly_net_income(generations, price, opex,
+                      price_growth_pct: float = 0.0,
+                      opex_growth_pct: float = 0.0) -> list[float]:
+    """逐年净收益(元) = 发电量ₙ × 电价ₙ − 运维ₙ。
+
+    price_growth_pct / opex_growth_pct 为**年增长率（百分数，如 2 表示每年 +2%）**，
+    默认 0 表示电价与运维多年不变（与旧行为完全一致，向后兼容）。
+    第 n 年（n 从 1 起）：
+        电价ₙ = price × (1+g_p)^(n-1)
+        运维ₙ = opex  × (1+g_o)^(n-1)
+    典型用法：电价随通胀/购电协议上涨、运维随物价上涨时给正增长。
+    """
+    gp = float(price_growth_pct or 0.0) / 100.0
+    go = float(opex_growth_pct or 0.0) / 100.0
+    out = []
+    for n, g in enumerate(generations, start=1):
+        pf = (1.0 + gp) ** (n - 1)
+        of = (1.0 + go) ** (n - 1)
+        out.append(g * price * pf - opex * of)
+    return out
 
 
 def static_payback(investment, net_incomes) -> Optional[float]:
@@ -114,11 +131,13 @@ def dynamic_payback(investment, net_incomes,
 
 
 def lcoe(investment, opex, generations,
-         rate: float = DEFAULT_DISCOUNT_RATE) -> Optional[float]:
+         rate: float = DEFAULT_DISCOUNT_RATE,
+         opex_growth_pct: float = 0.0) -> Optional[float]:
     """平准化度电成本 LCOE(元/kWh)。
 
     LCOE = (投资 + Σ 运维ₜ/(1+r)^t) / (Σ 发电量ₜ/(1+r)^t)
-    运维按每年 opex 计（当前模型运维恒定）。发电量折现之和 <= 0 时返回 None。
+    运维按每年 opex 计，可带年增长率 opex_growth_pct（百分数，默认 0 表示恒定）。
+    发电量折现之和 <= 0 时返回 None。
     """
     try:
         r = float(rate)
@@ -126,8 +145,10 @@ def lcoe(investment, opex, generations,
         return None
     if r <= -1.0 or investment < 0:
         return None
+    go = float(opex_growth_pct or 0.0) / 100.0
     pv_cost = float(investment) + sum(
-        float(opex) / (1.0 + r) ** t for t in range(1, len(generations) + 1))
+        float(opex) * (1.0 + go) ** (t - 1) / (1.0 + r) ** t
+        for t in range(1, len(generations) + 1))
     pv_gen = sum(g / (1.0 + r) ** t for t, g in enumerate(generations, start=1))
     if pv_gen <= 0:
         return None
@@ -183,11 +204,14 @@ DEFAULT_PRICE_PCTS = [-20, -15, -10, -5, 0, 5, 10, 15, 20]
 
 def sensitivity_irr(capacity_kw, eq_hours, pr, d1, d2, years,
                     base_price, opex, investment,
-                    price_pcts=None, peak_temp_c=None) -> list[Optional[float]]:
+                    price_pcts=None, peak_temp_c=None,
+                    price_growth_pct: float = 0.0,
+                    opex_growth_pct: float = 0.0) -> list[Optional[float]]:
     """电价敏感度分析：对每个电价浮动百分比，重算逐年净收益并求 IRR。
 
     price_pcts: 电价浮动百分比列表（如 -20..20）；None 时用 DEFAULT_PRICE_PCTS。
     peak_temp_c: 透传给 yearly_generation 的当地日均最高温，保持与主计算一致。
+    price_growth_pct / opex_growth_pct: 年增率（百分数），透传保持口径一致。
     返回: IRR 百分比列表（如 12.34 表示 12.34%）；无法求解的点返回 None，
           与 price_pcts 一一对应，便于绘图时跳过缺失点。
     """
@@ -198,7 +222,9 @@ def sensitivity_irr(capacity_kw, eq_hours, pr, d1, d2, years,
         price = base_price * (1 + pct / 100.0)
         gens = yearly_generation(capacity_kw, eq_hours, pr, d1, d2, years,
                                  peak_temp_c=peak_temp_c)
-        nets = yearly_net_income(gens, price, opex)
+        nets = yearly_net_income(gens, price, opex,
+                                 price_growth_pct=price_growth_pct,
+                                 opex_growth_pct=opex_growth_pct)
         irr = calculate_irr(investment, nets)
         out.append(None if irr is None else irr * 100.0)
     return out
@@ -270,15 +296,21 @@ def compute_project(p: dict, peak_temp_c: Optional[float] = None) -> dict:
                  未传(默认 None)时回退读取 p.get("peak_temp_c")，
                  使主页面/报告导出/蒙特卡洛等多入口温度口径一致。
     折现率：取 p.get("discount_rate")，缺省 DEFAULT_DISCOUNT_RATE（用于 NPV/动态回收期/LCOE）。
+    电价/运维年增长：取 p.get("price_growth_pct") / p.get("opex_growth_pct")（百分数，
+                 缺省 0 = 多年恒定，保持旧行为）。用于逐年净收益与 LCOE。
     返回：gens / nets / cum / payback / irr / irr_pct / npv / dynamic_payback / lcoe
           以及首末年的派生值。
     """
     if peak_temp_c is None:
         peak_temp_c = p.get("peak_temp_c")
+    price_growth = p.get("price_growth_pct") or 0.0
+    opex_growth = p.get("opex_growth_pct") or 0.0
     gens = yearly_generation(
         p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"], p["years"],
         peak_temp_c=peak_temp_c)
-    nets = yearly_net_income(gens, p["price"], p["opex"])
+    nets = yearly_net_income(gens, p["price"], p["opex"],
+                             price_growth_pct=price_growth,
+                             opex_growth_pct=opex_growth)
     cum = cumulative_cashflow(p["investment"], nets)
     payback = static_payback(p["investment"], nets)
     irr = calculate_irr(p["investment"], nets)
@@ -294,8 +326,11 @@ def compute_project(p: dict, peak_temp_c: Optional[float] = None) -> dict:
         "irr_pct": irr_pct,
         "npv": npv(p["investment"], nets, rate),
         "dynamic_payback": dynamic_payback(p["investment"], nets, rate),
-        "lcoe": lcoe(p["investment"], p["opex"], gens, rate),
+        "lcoe": lcoe(p["investment"], p["opex"], gens, rate,
+                     opex_growth_pct=opex_growth),
         "discount_rate": rate,
+        "price_growth_pct": price_growth,
+        "opex_growth_pct": opex_growth,
         "first_gen": gens[0],
         "total_gen": sum(gens),
         "first_net": nets[0],

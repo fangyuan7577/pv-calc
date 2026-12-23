@@ -631,6 +631,18 @@ class MainWindow(QMainWindow):
         self.chk_lock_investment.toggled.connect(self._on_lock_investment_toggled)
         adv.addRow("", self.chk_lock_investment)
 
+        # 电价 / 运维年增长（可选）：0 表示多年不变（默认，与旧口径一致）
+        self.price_growth = self._spin(-10, 20, 0, 2, " %/年")
+        self.price_growth.setToolTip(
+            "电价年增长率（%）。0 表示多年电价不变；给正值模拟通胀/购电协议涨价。")
+        self.price_growth.valueChanged.connect(self.on_calc)
+        adv.addRow("电价年增长", self.price_growth)
+        self.opex_growth = self._spin(-10, 20, 0, 2, " %/年")
+        self.opex_growth.setToolTip(
+            "运维成本年增长率（%）。0 表示多年不变；给正值模拟运维随物价上涨。")
+        self.opex_growth.valueChanged.connect(self.on_calc)
+        adv.addRow("运维年增长", self.opex_growth)
+
         # 绿证 / 碳收益：开关 + 绿证单价，控制摘要卡片「绿证收益」是否计入
         self.chk_green_cert = QCheckBox("计入绿证/碳收益")
         self.chk_green_cert.setChecked(False)
@@ -771,8 +783,8 @@ class MainWindow(QMainWindow):
 
         # 常驻「已固定关键假设」提示：提醒用户这些值不会随参数变化，避免误读结果
         self.lbl_assumptions = QLabel(
-            "⚠ 固定假设：税前·全自有资金·不含融资/税/残值；年运维恒定（不含通胀、"
-            "逆变器更换、保险清洗）；售前快速估算，不作设计/融资依据。")
+            "⚠ 固定假设：税前·全自有资金·不含融资/税/残值；电价/运维默认多年不变"
+            "（可在「高级选项」设年增长率）；售前快速估算，不作设计/融资依据。")
         self.lbl_assumptions.setObjectName("metricCaption")
         self.lbl_assumptions.setWordWrap(True)
         self.lbl_assumptions.setStyleSheet("font-size:11px;color:#b45309;")
@@ -2128,7 +2140,9 @@ class MainWindow(QMainWindow):
             irr_pcts = sensitivity_irr(
                 p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"],
                 p["years"], base_price, p["opex"], p["investment"],
-                price_pcts=price_pcts, peak_temp_c=self._local_temperature)
+                price_pcts=price_pcts, peak_temp_c=self._local_temperature,
+                price_growth_pct=p.get("price_growth_pct", 0.0),
+                opex_growth_pct=p.get("opex_growth_pct", 0.0))
 
             # 交给 charts.py 绘图
             self.sens_ax.clear()
@@ -2665,6 +2679,9 @@ class MainWindow(QMainWindow):
             "investment": self._invest_value_yen(),
             "opex": self.opex.value(),
             "years": int(self.years.value()),
+            # 电价/运维年增长率（%）：0 = 多年不变（默认，与旧口径一致）
+            "price_growth_pct": self.price_growth.value(),
+            "opex_growth_pct": self.opex_growth.value(),
             # 联网取到的当地日均最高温（供 compute_project 温度折损）。
             # 未联网/未取数时为 None，calculate 阶段不做温度折损（与旧行为一致）。
             # 纳入 collect 使报告导出、蒙特卡洛、批量等入口温度口径自动一致。
@@ -2801,6 +2818,8 @@ class MainWindow(QMainWindow):
             "d1": self.d1, "d2": self.d2, "price": self.price,
             "investment": self.investment, "opex": self.opex,
             "years": self.years,
+            "price_growth_pct": self.price_growth,
+            "opex_growth_pct": self.opex_growth,
         }
 
     def _toast(self, msg: str, ms: int = 3000):

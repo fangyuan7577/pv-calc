@@ -57,12 +57,20 @@ def green_cert_summary(first_year_gen: float, price_per_mwh: float,
 
 
 # ---------------- 目标 IRR 反算 ----------------
+def _growth(p: dict) -> tuple[float, float]:
+    """从 params 读取电价/运维年增长率（百分数），缺省 0。"""
+    return (float(p.get("price_growth_pct") or 0.0),
+            float(p.get("opex_growth_pct") or 0.0))
+
+
 def _discounted_nets(p: dict, rate: float, peak_temp_c=None) -> list[float]:
-    """各年净收益按目标折现率折现到现值（t 从 1 开始）。"""
+    """各年净收益按目标折现率折现到现值（t 从 1 开始，含电价/运维年增长）。"""
+    gp, go = _growth(p)
     gens = yearly_generation(
         p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"], p["years"],
         peak_temp_c=peak_temp_c)
-    nets = yearly_net_income(gens, p["price"], p["opex"])
+    nets = yearly_net_income(gens, p["price"], p["opex"],
+                             price_growth_pct=gp, opex_growth_pct=go)
     return [net / (1.0 + rate) ** t for t, net in enumerate(nets, start=1)]
 
 
@@ -90,9 +98,11 @@ def min_price_for_target_irr(p: dict, target_irr_pct: float,
                              peak_temp_c=None) -> Optional[float]:
     """在目标 IRR 下，上网电价的下限(元/kWh)。
 
-    net_t = gen_t·price − opex，代入 NPV=0 得：
-        price_min = (I + opex·Σ 1/(1+r)^t) / (Σ gen_t/(1+r)^t)
-    即「电价不低于此值，IRR 才不低于目标」。无法计算返回 None。
+    含电价/运维年增长(gp/go)：net_t = gen_t·price·(1+gp)^(t-1) − opex·(1+go)^(t-1)，
+    代入 NPV=0 得：
+        price_min = (I + opex·Σ (1+go)^(t-1)/(1+r)^t)
+                    / (Σ gen_t·(1+gp)^(t-1)/(1+r)^t)
+    gp=go=0 时退化为原式。即「电价不低于此值，IRR 才不低于目标」。无法计算返回 None。
     """
     try:
         r = float(target_irr_pct) / 100.0
@@ -101,16 +111,21 @@ def min_price_for_target_irr(p: dict, target_irr_pct: float,
     if r <= -1.0:
         return None
 
+    gp, go = _growth(p)
+    gpf = gp / 100.0
+    gof = go / 100.0
     gens = yearly_generation(
         p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"], p["years"],
         peak_temp_c=peak_temp_c)
-    pv_gen = sum(g / (1.0 + r) ** t for t, g in enumerate(gens, start=1))
+    pv_gen = sum(g * (1.0 + gpf) ** (t - 1) / (1.0 + r) ** t
+                 for t, g in enumerate(gens, start=1))
     if pv_gen <= 0:
         return None
-    pv_annuity = sum(1.0 / (1.0 + r) ** t for t in range(1, len(gens) + 1))
+    pv_opex = sum((1.0 + gof) ** (t - 1) / (1.0 + r) ** t
+                  for t in range(1, len(gens) + 1))
     investment = float(p.get("investment", 0.0) or 0.0)
     opex = float(p.get("opex", 0.0) or 0.0)
-    price_min = (investment + opex * pv_annuity) / pv_gen
+    price_min = (investment + opex * pv_opex) / pv_gen
     if price_min <= 0:
         return None
     return price_min
@@ -169,6 +184,8 @@ def verify_target_irr(p: dict, target_irr_pct: float,
     gens = yearly_generation(
         p2["capacity"], p2["hours"], p2["pr"], p2["d1"], p2["d2"],
         p2["years"], peak_temp_c=peak_temp_c)
-    nets = yearly_net_income(gens, p2["price"], p2["opex"])
+    gp, go = _growth(p2)
+    nets = yearly_net_income(gens, p2["price"], p2["opex"],
+                             price_growth_pct=gp, opex_growth_pct=go)
     irr = calculate_irr(p2["investment"], nets)
     return None if irr is None else irr * 100.0
