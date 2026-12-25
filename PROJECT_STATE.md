@@ -15,7 +15,7 @@
 |---|---|
 | 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准）；v4.2 已发布（tag `v4.2`），本轮改动累积至 Unreleased |
 | 分支 | `main` |
-| 测试 | 410 个 `def test_`，`pytest -q` 全绿（2026-12-23 实跑 410 passed） |
+| 测试 | 427 个 `def test_`，`pytest -q` 全绿（2026-12-25 实跑 427 passed） |
 | 环境 | 项目内 `.venv/`（Python 3.13，`pip install -r src/requirements.txt -r src/requirements-dev.txt`）；测试在 `src/`，`pytest.ini` 也在 `src/`，conftest 已设 offscreen |
 | CI | `.github/workflows/build-windows.yml`：push main 只跑 pytest；打 `v*` 才 build + Release |
 | 基线自检 | `cd src; ..\.venv\Scripts\python.exe -m compileall .` 通过；中文源码无 `\ufffd` |
@@ -25,7 +25,8 @@
 - 电价：省级燃煤发电基准价（元/kWh，含税，上网侧），31 省约 357 市；河北拆冀北/冀南、内蒙拆蒙东/蒙西。
 - ⚠ 待核：陕西 0.3545（多来源）、西藏（无常规燃煤基准价，留空）；**禁止自行估算/改价**。
 - 温度两套口径：主界面「日均最高温×0.4%」近似；光储逐时 NOCT。
-- 已知偏乐观项：储能无衰减/更换成本；LCOE 未含逆变器更换/保险/清洗；税前、全自有资金。
+- 已知偏乐观项：储能无衰减/更换成本；LCOE 未含逆变器更换/保险/清洗。
+- 可调口径（默认 = 不计，向后兼容）：电价/运维年增长、所得税率（折旧税盾）、期末残值、可折旧比例。开启后 IRR/NPV/回收期随之变化；不含融资杠杆、建设期利息与增值税等其它税种。
 
 ## 4. 目录 / 关键文件
 
@@ -46,20 +47,27 @@ src/charts.py, style.qss, font_setup.py, applog.py  界面/样式/字体/日志
 tests: src/test_*.py（17 个测试文件）
 ```
 
-## 5. 上一轮自动改进循环结果（2026-12-23）
+## 5. 自动改进循环结果
 
-- **D2 离线年值口径统一（已完成）**：光储页 `run()` 缓存 `_year_result`，`_apply_income`（应用收益）与 `_export_csv` 复用同一份年值；此前二者用 `annualize(单日)×365`（SOC 不跨日结转）比面板摘要（`annualize_days` 连续 365 天 SOC 结转）偏高，「应用收益」折算等效电价与摘要「综合套利收益」对不上。新增回归 `test_gui_storage.py::test_light_storage_offline_year_value_consistent`。
-- 次目标完成：`main_window.py` 联网取数日志 `print`→`applog`；README 容配比问答游离反引号清理。
-- **第二轮（经用户授权改核心口径）：电价/运维年增长率**。`calculator`（`yearly_net_income`/`lcoe`/`sensitivity_irr`/`compute_project`）、`decision`（反算三函数）、`preset_store`（PRESET_KEYS/sanitize）、`main_window`（高级选项两输入框 + collect/_param_spins/敏感度透传/假设提示）、`report_generator`（参数表 + 假设卡片）全线打通；默认 0 = 多年不变，向后兼容，所有既有默认结果不变。新增 `test_growth.py`（15 例）与 GUI 接线例。
-- 测试 396 → 410 全绿；`compileall` 通过；中文源码无 `\ufffd`。
+### 2026-12-25 第三轮（经用户授权，核心口径）
+- **所得税（折旧税盾）+ 期末残值**已完成：`calculator`（`depreciation_schedule`/`taxable_nets`/`cashflows_with_residual`/`irr_from_cashflows` + `compute_project` 统一口径）、`decision`（带税/残值时二分求真实 IRR，回代精确自洽；无税无残值仍走闭式解）、`preset_store`（三新键 + 兜底）、`main_window`（三输入框 + collect/_param_spins）、`report_generator`（参数表 + CSV 税盾/残值行 + 假设卡片分档）、`validators`（区间）全线打通。默认 tax=0/残值=0/可折旧=100 = 旧口径逐值一致。新增 `test_tax_residual.py`（17 例）+ GUI 接线例。用例 410 → 427 全绿。
+
+### 2026-12-23 前两轮
+- **D2 离线年值口径统一**：光储页 `run()` 缓存 `_year_result`，应用收益/导出 CSV 与摘要复用同一份年值。新增 `test_gui_storage.py::test_light_storage_offline_year_value_consistent`。
+- 次目标：联网取数日志 `print`→`applog`；README 游离反引号清理。
+- **电价/运维年增长率**（核心口径，经授权）：calculator/decision/preset_store/main_window/report_generator 全线打通，默认 0=多年不变。新增 `test_growth.py`。
+- 测试 396 → 410 全绿。
 
 ## 6. 功能实现程度（如实）
 
-- 核心测算 / 报告 / 光储 / 蒙特卡洛 / 目标反算 / 电价·运维年增长：已接入主流程。
-- POA 倾斜面转换、负荷 CSV 导入、周末/节假日负荷、多变量相关蒙特卡洛、税务/融资：**未实现/未接入**（见 README §12、交接说明 §8）。
+- 核心测算 / 报告 / 光储 / 蒙特卡洛 / 目标反算 / 电价·运维年增长 / 所得税·残值：已接入主流程。
+- POA 倾斜面转换、负荷 CSV 导入、周末/节假日负荷、多变量相关蒙特卡洛、融资杠杆与增值税：**未实现/未接入**（见 README §12、交接说明 §8）。
+  - 注：所得税/残值/折旧税盾已在「售前估算」口径实现（简化版），但不含融资利息、增值税、加速折旧等。
 
 ## 7. 待办 / 可继续方向
 
-- 降级可见（AGENTS.md 7.5）：`main_window.py` 关键路径 `except: pass` 补 `applog` 日志（下一轮主目标）。
+- 降级可见（AGENTS.md 7.5）：`main_window.py` 关键路径 `except: pass` 补 `applog` 日志。
+- IRR 多解 / 无解显式提示（审计 P2-9）。
+- 多期电价曲线 / 逐年价表（当前为单一基值 + 年增长率）。
 - GUI 离屏测试补充（反算弹窗、预设应用等主路径）。
-- 物理/财务模型增强（POA、负荷模板、蒙特卡洛相关性、税务）——均需用户授权。
+- 物理模型：POA 倾斜面、负荷模板增强——均需用户授权。
