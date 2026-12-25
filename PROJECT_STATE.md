@@ -15,7 +15,7 @@
 |---|---|
 | 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准）；v4.2 已发布（tag `v4.2`），本轮改动累积至 Unreleased |
 | 分支 | `main` |
-| 测试 | 427 个 `def test_`，`pytest -q` 全绿（2026-12-25 实跑 427 passed） |
+| 测试 | 435 个 `def test_`，`pytest -q` 全绿（2026-12-25 实跑 435 passed） |
 | 环境 | 项目内 `.venv/`（Python 3.13，`pip install -r src/requirements.txt -r src/requirements-dev.txt`）；测试在 `src/`，`pytest.ini` 也在 `src/`，conftest 已设 offscreen |
 | CI | `.github/workflows/build-windows.yml`：push main 只跑 pytest；打 `v*` 才 build + Release |
 | 基线自检 | `cd src; ..\.venv\Scripts\python.exe -m compileall .` 通过；中文源码无 `\ufffd` |
@@ -49,6 +49,9 @@ tests: src/test_*.py（17 个测试文件）
 
 ## 5. 自动改进循环结果
 
+### 2026-12-25 第四轮（经用户授权，核心口径）
+- **IRR 多解 / 无解显式提示**已完成：`calculator.irr_diagnostics()`（x=1/(1+r) 多项式求根 + NPV 残差校验 + 符号变化），`compute_project` 输出 `irr_note`/`irr_roots_pct`/`irr_multi`/`sign_changes`（**不改主口径 irr/irr_pct 数值**）；`main_window` 结果区与 IRR 徽标 tooltip、`report_generator` CSV 均给出提示。新增 `test_irr_diagnostics.py`（7 例）+ GUI 例。用例 427 → 435 全绿。
+
 ### 2026-12-25 第三轮（经用户授权，核心口径）
 - **所得税（折旧税盾）+ 期末残值**已完成：`calculator`（`depreciation_schedule`/`taxable_nets`/`cashflows_with_residual`/`irr_from_cashflows` + `compute_project` 统一口径）、`decision`（带税/残值时二分求真实 IRR，回代精确自洽；无税无残值仍走闭式解）、`preset_store`（三新键 + 兜底）、`main_window`（三输入框 + collect/_param_spins）、`report_generator`（参数表 + CSV 税盾/残值行 + 假设卡片分档）、`validators`（区间）全线打通。默认 tax=0/残值=0/可折旧=100 = 旧口径逐值一致。新增 `test_tax_residual.py`（17 例）+ GUI 接线例。用例 410 → 427 全绿。
 
@@ -67,7 +70,7 @@ tests: src/test_*.py（17 个测试文件）
 ## 7. 待办 / 可继续方向
 
 - 降级可见（AGENTS.md 7.5）：`main_window.py` 关键路径 `except: pass` 补 `applog` 日志。
-- IRR 多解 / 无解显式提示（审计 P2-9）。
 - 多期电价曲线 / 逐年价表（当前为单一基值 + 年增长率）。
+- 融资杠杆 / 增值税 / 加速折旧 等更完整税务口径（当前所得税+残值为售前简化版）。
 - GUI 离屏测试补充（反算弹窗、预设应用等主路径）。
 - 物理模型：POA 倾斜面、负荷模板增强——均需用户授权。
