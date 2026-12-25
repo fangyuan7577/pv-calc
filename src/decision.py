@@ -63,6 +63,101 @@ def _growth(p: dict) -> tuple[float, float]:
             float(p.get("opex_growth_pct") or 0.0))
 
 
+def _has_advanced(p: dict) -> bool:
+    """是否启用了「所得税 / 残值」等使净收益对投资/电价非线性的高级口径。
+
+    启用时反算改用二分法直接求 compute_project 的真实 IRR（单一数据源）；
+    否则沿用闭式解，保证与旧版逐值一致且更快。
+    """
+    return bool((p.get("tax_rate_pct") or 0.0) > 0
+                or (p.get("residual_value_pct") or 0.0) > 0)
+
+
+def _irr_pct_compute(p: dict, peak_temp_c=None) -> Optional[float]:
+    """用主计算入口 compute_project 求 IRR(%)，作为反算的唯一口径来源。"""
+    q = dict(p)
+    if peak_temp_c is not None:
+        q["peak_temp_c"] = peak_temp_c
+    try:
+        return compute_project(q).get("irr_pct")
+    except Exception:
+        return None
+
+
+def _solve_investment(p: dict, target_irr_pct: float,
+                      peak_temp_c=None) -> Optional[float]:
+    """二分求「使 IRR = 目标」的总投资（投资越大 IRR 越低）。"""
+    rt = float(target_irr_pct)
+
+    def irr_at(inv: float) -> Optional[float]:
+        q = dict(p)
+        q["investment"] = inv
+        return _irr_pct_compute(q, peak_temp_c)
+
+    base = float(p.get("investment", 0.0) or 0.0)
+    lo = max(1e-6, base * 1e-4) if base > 0 else 1e-3
+    hi = max(base * 4.0 if base > 0 else 1.0, 1.0)
+    for _ in range(200):
+        v = irr_at(hi)
+        if v is None or v < rt:
+            break
+        hi *= 2.0
+    else:
+        return None
+    vlo = irr_at(lo)
+    if vlo is None or vlo < rt:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        vm = irr_at(mid)
+        if vm is None:
+            hi = mid
+            continue
+        if vm > rt:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo <= 1e-9 * max(1.0, mid):
+            break
+    return (lo + hi) / 2.0
+
+
+def _solve_price(p: dict, target_irr_pct: float,
+                 peak_temp_c=None) -> Optional[float]:
+    """二分求「使 IRR = 目标」的上网电价（电价越高 IRR 越高）。"""
+    rt = float(target_irr_pct)
+
+    def irr_at(price: float) -> Optional[float]:
+        q = dict(p)
+        q["price"] = price
+        return _irr_pct_compute(q, peak_temp_c)
+
+    lo = 1e-6
+    hi = max(float(p.get("price", 0.0) or 0.0) * 4.0, 0.1)
+    for _ in range(200):
+        v = irr_at(hi)
+        if v is not None and v >= rt:
+            break
+        hi *= 2.0
+    else:
+        return None
+    if irr_at(lo) is None:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        vm = irr_at(mid)
+        if vm is None:
+            lo = mid
+            continue
+        if vm < rt:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo <= 1e-12 * max(1.0, mid):
+            break
+    return (lo + hi) / 2.0
+
+
 def _discounted_nets(p: dict, rate: float, peak_temp_c=None) -> list[float]:
     """各年净收益按目标折现率折现到现值（t 从 1 开始，含电价/运维年增长）。"""
     gp, go = _growth(p)
@@ -78,9 +173,10 @@ def max_investment_for_target_irr(p: dict, target_irr_pct: float,
                                   peak_temp_c=None) -> Optional[float]:
     """在目标 IRR 下，总投资的上限(元)。
 
-    由 IRR 定义 NPV=0：-I + Σ net_t/(1+r)^t = 0
-    ⇒ I_max = Σ net_t/(1+r)^t（净收益按目标收益率折现的现值）。
-    即「投资不超过此值，IRR 才不低于目标」。无法计算返回 None。
+    无税/无残值：闭式解 I_max = Σ net_t/(1+r)^t（净收益按目标收益率折现的现值）。
+    启用税/残值：净收益对投资非线性（折旧税盾、残值随投资缩放），改用二分法
+    直接求 compute_project 的真实 IRR=目标 时的投资上限，保证与主模型自洽。
+    无法计算返回 None。
     """
     try:
         r = float(target_irr_pct) / 100.0
@@ -88,6 +184,8 @@ def max_investment_for_target_irr(p: dict, target_irr_pct: float,
         return None
     if r <= -1.0:          # 折现率无意义
         return None
+    if _has_advanced(p):
+        return _solve_investment(p, target_irr_pct, peak_temp_c)
     pv = sum(_discounted_nets(p, r, peak_temp_c))
     if pv <= 0:
         return None
@@ -98,11 +196,11 @@ def min_price_for_target_irr(p: dict, target_irr_pct: float,
                              peak_temp_c=None) -> Optional[float]:
     """在目标 IRR 下，上网电价的下限(元/kWh)。
 
-    含电价/运维年增长(gp/go)：net_t = gen_t·price·(1+gp)^(t-1) − opex·(1+go)^(t-1)，
-    代入 NPV=0 得：
+    无税/无残值：闭式解（含电价/运维年增长 gp/go）
         price_min = (I + opex·Σ (1+go)^(t-1)/(1+r)^t)
                     / (Σ gen_t·(1+gp)^(t-1)/(1+r)^t)
-    gp=go=0 时退化为原式。即「电价不低于此值，IRR 才不低于目标」。无法计算返回 None。
+    启用税/残值：改用二分法求 compute_project 的真实 IRR=目标 时的电价下限。
+    无法计算返回 None。
     """
     try:
         r = float(target_irr_pct) / 100.0
@@ -110,6 +208,8 @@ def min_price_for_target_irr(p: dict, target_irr_pct: float,
         return None
     if r <= -1.0:
         return None
+    if _has_advanced(p):
+        return _solve_price(p, target_irr_pct, peak_temp_c)
 
     gp, go = _growth(p)
     gpf = gp / 100.0
@@ -163,9 +263,8 @@ def verify_target_irr(p: dict, target_irr_pct: float,
     kind='investment' 时用上限替换总投资；kind='price' 时用下限替换电价。
     便于自测与「反算结果自洽」的单元验证。无法计算返回 None。
     """
-    from calculator import calculate_irr
     try:
-        r = float(target_irr_pct) / 100.0
+        float(target_irr_pct)
     except (TypeError, ValueError):
         return None
     p2 = dict(p)
@@ -181,11 +280,4 @@ def verify_target_irr(p: dict, target_irr_pct: float,
         p2["price"] = v
     else:
         return None
-    gens = yearly_generation(
-        p2["capacity"], p2["hours"], p2["pr"], p2["d1"], p2["d2"],
-        p2["years"], peak_temp_c=peak_temp_c)
-    gp, go = _growth(p2)
-    nets = yearly_net_income(gens, p2["price"], p2["opex"],
-                             price_growth_pct=gp, opex_growth_pct=go)
-    irr = calculate_irr(p2["investment"], nets)
-    return None if irr is None else irr * 100.0
+    return _irr_pct_compute(p2, peak_temp_c)

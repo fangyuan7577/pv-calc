@@ -643,6 +643,24 @@ class MainWindow(QMainWindow):
         self.opex_growth.valueChanged.connect(self.on_calc)
         adv.addRow("运维年增长", self.opex_growth)
 
+        # 所得税 / 残值（可选）：0 表示不计税、无残值（默认，与旧口径一致）
+        self.tax_rate = self._spin(0, 50, 0, 1, " %")
+        self.tax_rate.setToolTip(
+            "企业所得税率（%）。0 表示不计税；>0 时按「(净收益−折旧)×税率」计税，"
+            "折旧形成税盾抵税（更贴近实际经营口径）。")
+        self.tax_rate.valueChanged.connect(self.on_calc)
+        adv.addRow("所得税率", self.tax_rate)
+        self.residual = self._spin(0, 100, 0, 1, " %")
+        self.residual.setToolTip(
+            "期末残值占总投资百分比（%）。0 表示无残值；>0 时残值计入最后一年现金流。")
+        self.residual.valueChanged.connect(self.on_calc)
+        adv.addRow("残值比例", self.residual)
+        self.dep_base = self._spin(0, 100, 100, 0, " %")
+        self.dep_base.setToolTip(
+            "可折旧基数占总投资百分比（%），默认 100。仅当所得税率 > 0 时影响税盾。")
+        self.dep_base.valueChanged.connect(self.on_calc)
+        adv.addRow("可折旧比例", self.dep_base)
+
         # 绿证 / 碳收益：开关 + 绿证单价，控制摘要卡片「绿证收益」是否计入
         self.chk_green_cert = QCheckBox("计入绿证/碳收益")
         self.chk_green_cert.setChecked(False)
@@ -783,8 +801,8 @@ class MainWindow(QMainWindow):
 
         # 常驻「已固定关键假设」提示：提醒用户这些值不会随参数变化，避免误读结果
         self.lbl_assumptions = QLabel(
-            "⚠ 固定假设：税前·全自有资金·不含融资/税/残值；电价/运维默认多年不变"
-            "（可在「高级选项」设年增长率）；售前快速估算，不作设计/融资依据。")
+            "⚠ 固定假设：全自有资金·不含融资杠杆；电价/运维/所得税/残值可在「高级选项」"
+            "调整（默认：多年不变、不计税、无残值）；售前快速估算，不作设计/融资依据。")
         self.lbl_assumptions.setObjectName("metricCaption")
         self.lbl_assumptions.setWordWrap(True)
         self.lbl_assumptions.setStyleSheet("font-size:11px;color:#b45309;")
@@ -2682,6 +2700,10 @@ class MainWindow(QMainWindow):
             # 电价/运维年增长率（%）：0 = 多年不变（默认，与旧口径一致）
             "price_growth_pct": self.price_growth.value(),
             "opex_growth_pct": self.opex_growth.value(),
+            # 所得税率 / 残值比例 / 可折旧比例（%）：0/0/100 = 旧口径
+            "tax_rate_pct": self.tax_rate.value(),
+            "residual_value_pct": self.residual.value(),
+            "depreciable_base_pct": self.dep_base.value(),
             # 联网取到的当地日均最高温（供 compute_project 温度折损）。
             # 未联网/未取数时为 None，calculate 阶段不做温度折损（与旧行为一致）。
             # 纳入 collect 使报告导出、蒙特卡洛、批量等入口温度口径自动一致。
@@ -2820,6 +2842,9 @@ class MainWindow(QMainWindow):
             "years": self.years,
             "price_growth_pct": self.price_growth,
             "opex_growth_pct": self.opex_growth,
+            "tax_rate_pct": self.tax_rate,
+            "residual_value_pct": self.residual,
+            "depreciable_base_pct": self.dep_base,
         }
 
     def _toast(self, msg: str, ms: int = 3000):

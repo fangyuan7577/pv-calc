@@ -19,6 +19,9 @@ PARAM_LABELS = {
     "years": "测算年限 (年)",
     "price_growth_pct": "电价年增长率 (%)",
     "opex_growth_pct": "运维年增长率 (%)",
+    "tax_rate_pct": "所得税率 (%)",
+    "residual_value_pct": "残值比例 (%)",
+    "depreciable_base_pct": "可折旧比例 (%)",
 }
 
 
@@ -32,11 +35,14 @@ def _compute(params: dict) -> dict:
 
 
 def _normalize_params(params: dict) -> dict:
-    """补齐可选参数键（电价/运维年增长率默认 0），使直接调用导出 API 的
-    外部/测试代码即使不传这两项也能正常渲染，且显示为「0（多年不变）」。"""
+    """补齐可选参数键（增长/税/残值默认 0、可折旧默认 100），使直接调用导出 API 的
+    外部/测试代码即使不传这些也能正常渲染，且显示为缺省（多年不变、不计税、无残值）。"""
     p = dict(params)
     p.setdefault("price_growth_pct", 0.0)
     p.setdefault("opex_growth_pct", 0.0)
+    p.setdefault("tax_rate_pct", 0.0)
+    p.setdefault("residual_value_pct", 0.0)
+    p.setdefault("depreciable_base_pct", 100.0)
     return p
 
 
@@ -121,6 +127,12 @@ def export_csv(params: dict, out_path: str | Path) -> Path:
                     if r.get("dynamic_payback") is not None else "无法回收"])
         w.writerow(["平准化度电成本 LCOE (元/kWh)",
                     round(r["lcoe"], 4) if r.get("lcoe") is not None else "—"])
+        if (params.get("tax_rate_pct") or 0) > 0:
+            w.writerow(["所得税率 (%)", params["tax_rate_pct"]])
+            w.writerow(["折旧税盾 (元, 历年合计×税率)",
+                        round(r.get("tax_shield", 0.0), 2)])
+        if (params.get("residual_value_pct") or 0) > 0:
+            w.writerow(["期末残值 (元)", round(r.get("residual_value", 0.0), 2)])
         w.writerow([])
 
         w.writerow(["年份", "发电量 (kWh)", "衰减率", "净收益 (元)",
@@ -181,6 +193,16 @@ def export_html(params: dict, out_path: str | Path,
         income_bullet = ("按首年发电量与单一结算电价测算，电价与运维多年不变"
                          "（不含补贴与绿证以外的政策收益）。")
         cost_bullet = ("年运维成本恒定，不含通胀、保险、清洗、逆变器更换等。")
+
+    # 所得税 / 残值口径（缺省 0 表示不计税、无残值）
+    tax_pct = float(params.get("tax_rate_pct") or 0.0)
+    res_pct = float(params.get("residual_value_pct") or 0.0)
+    dep_pct = float(params.get("depreciable_base_pct") or 100.0)
+    tax_bullet = (
+        f"按 <b>{tax_pct:.1f}%</b> 所得税率计缴，以直线折旧（可折旧基数 {dep_pct:.0f}%"
+        f"×投资）形成税盾抵税；期末残值按投资 <b>{res_pct:.1f}%</b> 计入末年现金流。"
+        if (tax_pct > 0 or res_pct > 0) else
+        "不计所得税（税后口径），期末不计残值。")
 
     # 评级（与软件红绿灯同口径）
     try:
@@ -417,7 +439,7 @@ def export_html(params: dict, out_path: str | Path,
       用于前期机会筛选与客户沟通，<b>不构成设计、采购或融资依据</b>。
     </p>
     <ul style="margin:0 0 8px;padding-left:20px;line-height:1.7">
-      <li><b>口径</b>：税前、全自有资金（不含融资杠杆与建设期利息），期末不计残值。</li>
+      <li><b>口径</b>：全自有资金（不含融资杠杆与建设期利息）。{tax_bullet}</li>
       <li><b>收入</b>：{income_bullet}</li>
       <li><b>发电量</b>：首年发电量 = 装机容量 × 等效满发小时 × 系统效率；逐年按首年衰减率与后续年衰减率递减。</li>
       <li><b>成本</b>：{cost_bullet}</li>

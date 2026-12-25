@@ -59,3 +59,25 @@ def test_growth_controls_wired_into_collect_and_result(win):
     # 运维年增长应体现在 collect 中
     win.opex_growth.setValue(2.0)
     assert win.collect()["opex_growth_pct"] == 2.0
+
+
+def test_tax_residual_controls_wired_into_collect_and_result(win):
+    """所得税/残值控件应进入 collect()，并实际改变结果（默认 0/0/100 不受影响）。"""
+    p0 = win.collect()
+    assert p0["tax_rate_pct"] == 0.0
+    assert p0["residual_value_pct"] == 0.0
+    assert p0["depreciable_base_pct"] == 100.0
+
+    win.on_calc()
+    flat = win.result.toPlainText()
+
+    # 所得税率 25%：IRR 应变化（通常下降），结果文本随之不同
+    win.tax_rate.setValue(25.0)
+    win.on_calc()
+    taxed = win.result.toPlainText()
+    assert taxed != flat
+    assert "IRR" in taxed
+
+    # 残值 10% 进入 collect
+    win.residual.setValue(10.0)
+    assert win.collect()["residual_value_pct"] == 10.0

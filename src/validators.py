@@ -23,4 +23,14 @@ def validate_inputs(p: dict) -> dict[str, str]:
     if "opex_growth_pct" in p:
         check("opex_growth_pct", -10 <= p["opex_growth_pct"] <= 20,
               "运维年增长率需在 -10%–20%")
+    # 所得税 / 残值 / 可折旧比例（可选键，缺省 0/0/100）
+    if "tax_rate_pct" in p:
+        check("tax_rate_pct", 0 <= p["tax_rate_pct"] <= 50,
+              "所得税率需在 0–50%")
+    if "residual_value_pct" in p:
+        check("residual_value_pct", 0 <= p["residual_value_pct"] <= 100,
+              "残值比例需在 0–100%")
+    if "depreciable_base_pct" in p:
+        check("depreciable_base_pct", 0 <= p["depreciable_base_pct"] <= 100,
+              "可折旧比例需在 0–100%")
     return errors

@@ -177,6 +177,65 @@ def cumulative_cashflow(investment, net_incomes):
     return out
 
 
+def depreciation_schedule(investment: float, depreciable_base_pct: float,
+                          years: int) -> list[float]:
+    """直线折旧：可折旧基数 = 投资 × 可折旧比例；按测算年限平均摊到每年。
+
+    返回长度 = years 的列表，每项为该年折旧额（元）。比例为 0 或年限非法时返回全 0，
+    即「不计折旧」。用于所得税税盾（折旧×税率 视为抵税收益）。
+    """
+    base = max(0.0, float(investment)) * max(0.0, float(depreciable_base_pct)) / 100.0
+    n = int(years)
+    if base <= 0 or n <= 0:
+        return [0.0] * max(0, n)
+    per = base / n
+    return [per] * n
+
+
+def taxable_nets(nets: list[float], depreciation: list[float],
+                 tax_rate_pct: float) -> list[float]:
+    """把「税前净收益」换算为「税后净收益（含折旧税盾）」。
+
+    所得税 = max(0, 税前净收益 − 折旧) × 税率；税后 = 税前净收益 − 所得税。
+    折旧×税率 即税盾抵减的税负；tax_rate_pct=0 时原样返回（向后兼容）。
+    """
+    tr = float(tax_rate_pct or 0.0) / 100.0
+    if tr <= 0:
+        return list(nets)
+    out = []
+    for i, ni in enumerate(nets):
+        dep = depreciation[i] if i < len(depreciation) else 0.0
+        taxable = max(0.0, float(ni) - dep)
+        out.append(float(ni) - taxable * tr)
+    return out
+
+
+def cashflows_with_residual(nets: list[float], investment: float,
+                            residual_value: float) -> list[float]:
+    """构造用于 IRR/NPV 的现金流序列：[−投资, 年净收益..., 末年+残值]。
+
+    残值计入最后一年（期末回收）。residual_value=0 且 nets 为原值的情况下，
+    序列与旧的 [-I, net1..netN] 完全一致（向后兼容）。
+    """
+    cfs = [-float(investment)] + list(nets)
+    if residual_value:
+        cfs[-1] += float(residual_value)
+    return cfs
+
+
+def irr_from_cashflows(cashflows: list[float]) -> Optional[float]:
+    """对任意现金流序列求 IRR（内部收益率），无法求解返回 None。"""
+    if not cashflows:
+        return None
+    try:
+        r = npf.irr(cashflows)
+    except Exception:
+        return None
+    if r is None or r != r:
+        return None
+    return float(r)
+
+
 def temperature_loss_factor(peak_temp_c: float,
                             threshold_c: float = 25.0,
                             loss_per_degree_pct: float = 0.4) -> float:
@@ -298,39 +357,71 @@ def compute_project(p: dict, peak_temp_c: Optional[float] = None) -> dict:
     折现率：取 p.get("discount_rate")，缺省 DEFAULT_DISCOUNT_RATE（用于 NPV/动态回收期/LCOE）。
     电价/运维年增长：取 p.get("price_growth_pct") / p.get("opex_growth_pct")（百分数，
                  缺省 0 = 多年恒定，保持旧行为）。用于逐年净收益与 LCOE。
-    返回：gens / nets / cum / payback / irr / irr_pct / npv / dynamic_payback / lcoe
-          以及首末年的派生值。
+    残值与所得税（可选，缺省 0 = 旧行为）：
+                 p.get("residual_value_pct") — 期末残值占投资百分比；
+                 p.get("tax_rate_pct")       — 所得税率（折旧×税率形成税盾）；
+                 p.get("depreciable_base_pct")— 可折旧基数占投资百分比（默认 100）。
+                 tax_rate_pct=0 且 residual_value_pct=0 时，所有输出与旧版逐值一致。
+    返回：gens / nets（税后）/ cum / payback / irr / irr_pct / npv / dynamic_payback / lcoe
+          / cashflows / residual_value / depreciation / tax_rate_pct 等派生值。
     """
     if peak_temp_c is None:
         peak_temp_c = p.get("peak_temp_c")
     price_growth = p.get("price_growth_pct") or 0.0
     opex_growth = p.get("opex_growth_pct") or 0.0
+    residual_pct = p.get("residual_value_pct") or 0.0
+    tax_rate = p.get("tax_rate_pct") or 0.0
+    dep_base_pct = p.get("depreciable_base_pct")
+    dep_base_pct = 100.0 if dep_base_pct is None else dep_base_pct
+
+    investment = float(p["investment"])
+    years = int(p["years"])
     gens = yearly_generation(
-        p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"], p["years"],
+        p["capacity"], p["hours"], p["pr"], p["d1"], p["d2"], years,
         peak_temp_c=peak_temp_c)
-    nets = yearly_net_income(gens, p["price"], p["opex"],
-                             price_growth_pct=price_growth,
-                             opex_growth_pct=opex_growth)
-    cum = cumulative_cashflow(p["investment"], nets)
-    payback = static_payback(p["investment"], nets)
-    irr = calculate_irr(p["investment"], nets)
+    pre_tax = yearly_net_income(gens, p["price"], p["opex"],
+                                price_growth_pct=price_growth,
+                                opex_growth_pct=opex_growth)
+    depreciable_base = investment * max(0.0, float(dep_base_pct)) / 100.0
+    depreciation = depreciation_schedule(investment, dep_base_pct, years)
+    tax_shield = sum(d * float(tax_rate) / 100.0 for d in depreciation)
+    nets = taxable_nets(pre_tax, depreciation, tax_rate)   # 税后净收益
+    residual_value = investment * max(0.0, float(residual_pct)) / 100.0
+    cashflows = cashflows_with_residual(nets, investment, residual_value)
+    # 含残值的「逐年净收益」（残值计入末年），用于回收期/累计现金流的统一口径
+    nets_pb = list(nets)
+    if residual_value and nets_pb:
+        nets_pb[-1] += residual_value
+    # IRR：折算残值；无残值时与旧 [-I, net...] 完全一致
+    irr = irr_from_cashflows(cashflows)
     irr_pct = None if irr is None else irr * 100.0
+    # 终端价值单独按折现率折现（NPV）；等于 cfs 的净现值（残值在末年折现）
     rate = p.get("discount_rate")
     rate = DEFAULT_DISCOUNT_RATE if rate is None else rate
+    cum = cumulative_cashflow(investment, nets_pb)
+    payback = static_payback(investment, nets_pb)
     return {
         "gens": gens,
         "nets": nets,
+        "pre_tax_nets": pre_tax,
+        "cashflows": cashflows,
         "cum": cum,
         "payback": payback,
         "irr": irr,
         "irr_pct": irr_pct,
-        "npv": npv(p["investment"], nets, rate),
-        "dynamic_payback": dynamic_payback(p["investment"], nets, rate),
-        "lcoe": lcoe(p["investment"], p["opex"], gens, rate,
+        "npv": npv(investment, nets_pb, rate),
+        "dynamic_payback": dynamic_payback(investment, nets_pb, rate),
+        "lcoe": lcoe(investment, p["opex"], gens, rate,
                      opex_growth_pct=opex_growth),
         "discount_rate": rate,
         "price_growth_pct": price_growth,
         "opex_growth_pct": opex_growth,
+        "residual_value": residual_value,
+        "residual_value_pct": residual_pct,
+        "tax_rate_pct": tax_rate,
+        "depreciable_base": depreciable_base,
+        "depreciation": depreciation,
+        "tax_shield": tax_shield,
         "first_gen": gens[0],
         "total_gen": sum(gens),
         "first_net": nets[0],

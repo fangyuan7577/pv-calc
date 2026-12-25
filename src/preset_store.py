@@ -19,7 +19,8 @@ from pathlib import Path
 # 预设里保存的参数键（顺序即展示/校验顺序）；刻意不含 name（项目名称）
 PRESET_KEYS = ("capacity", "hours", "pr", "d1", "d2",
                "price", "investment", "opex", "years",
-               "price_growth_pct", "opex_growth_pct")
+               "price_growth_pct", "opex_growth_pct",
+               "tax_rate_pct", "residual_value_pct", "depreciable_base_pct")
 
 # 储能配置 + 光储模拟参数的键（与主参数分开存放，兼容旧预设）
 STORAGE_KEYS = (
@@ -141,11 +142,14 @@ DEFAULT_PRESETS: list[dict] = [
 _FILE_VERSION = 1
 
 
-# 默认预设补齐新增参数键（电价/运维年增长率默认 0 = 多年不变），
+# 默认预设补齐新增参数键（增长/税/残值缺省 = 旧口径），
 # 保证 DEFAULT_PRESETS 与 PRESET_KEYS 结构一致，兼容旧数据。
 for _d in DEFAULT_PRESETS:
     _d["params"].setdefault("price_growth_pct", 0)
     _d["params"].setdefault("opex_growth_pct", 0)
+    _d["params"].setdefault("tax_rate_pct", 0)
+    _d["params"].setdefault("residual_value_pct", 0)
+    _d["params"].setdefault("depreciable_base_pct", 100)
 
 
 def _safe_float(value, default, lo=None, hi=None):
@@ -183,6 +187,12 @@ def sanitize_params(raw: dict) -> dict:
         # 电价/运维年增长率（百分数）；缺省 0 = 多年恒定，兼容旧预设
         "price_growth_pct": _safe_float(raw.get("price_growth_pct"), 0.0, -10.0, 20.0),
         "opex_growth_pct": _safe_float(raw.get("opex_growth_pct"), 0.0, -10.0, 20.0),
+        # 所得税率 / 残值比例 / 可折旧基数（百分数）；缺省 0/0/100 = 旧口径
+        "tax_rate_pct": _safe_float(raw.get("tax_rate_pct"), 0.0, 0.0, 50.0),
+        "residual_value_pct": _safe_float(
+            raw.get("residual_value_pct"), 0.0, 0.0, 100.0),
+        "depreciable_base_pct": _safe_float(
+            raw.get("depreciable_base_pct"), 100.0, 0.0, 100.0),
     }
     return p
 
