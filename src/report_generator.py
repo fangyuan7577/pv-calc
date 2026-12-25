@@ -119,6 +119,8 @@ def export_csv(params: dict, out_path: str | Path) -> Path:
                     round(r["payback"], 2) if r["payback"] is not None else "无法回收"])
         w.writerow(["IRR",
                     f"{r['irr']*100:.2f}%" if r["irr"] is not None else "无法计算"])
+        if r.get("irr_note"):
+            w.writerow(["IRR 提示", r["irr_note"]])
         rate_pct = f"{(r.get('discount_rate') or 0) * 100:.1f}%"
         w.writerow([f"净现值 NPV（折现率 {rate_pct}）",
                     round(r["npv"], 2) if r.get("npv") is not None else "—"])

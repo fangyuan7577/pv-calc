@@ -236,6 +236,82 @@ def irr_from_cashflows(cashflows: list[float]) -> Optional[float]:
     return float(r)
 
 
+def _sign_changes(cfs: list[float]) -> int:
+    """现金流序列的符号变化次数（忽略 0；用于推断 IRR 可能的多解个数）。"""
+    signs = [1 if c > 0 else (-1 if c < 0 else 0) for c in cfs]
+    nz = [s for s in signs if s != 0]
+    return sum(1 for a, b in zip(nz, nz[1:]) if a != b)
+
+
+def irr_diagnostics(cashflows: list[float]) -> dict:
+    """诊断现金流的 IRR 结构：候选解个数、是否为多解/无解，并给出提示文案。
+
+    原理：令 x = 1/(1+r)，则 NPV=0 化为多项式 Σ cfs[t]·x^t = 0。其正实根 x>0
+    对应 r>−1 的合法内部收益率。符号变化次数 >=2 时可能存在多个正根（多解）。
+
+    返回 dict：
+      irr       : 主解（委托 numpy_financial.irr，保持与既有主口径一致，可能为 None）
+      n_roots   : 合法候选 IRR 个数（去重、NPV 残差校验后）
+      roots_pct : 候选 IRR 百分数列表（升序）
+      sign_changes : 现金流符号变化次数
+      note      : 人类可读提示（唯一/正常解为空串；多解/无解给出说明）
+    说明：本函数只做诊断，不改变主计算使用的 IRR 数值。
+    """
+    cfs = [float(c) for c in cashflows]
+    sc = _sign_changes(cfs)
+    main_irr = irr_from_cashflows(cfs)
+    roots_pct: list[float] = []
+    if cfs:
+        try:
+            import numpy as np
+            # np.roots 需高次在前：P(x)=cfs[0] + cfs[1]·x + ... => 反转系数
+            coeffs = cfs[::-1]
+            # 去掉前导 0（最高次）避免 np.roots 报错
+            while len(coeffs) > 1 and coeffs[0] == 0:
+                coeffs = coeffs[1:]
+            if len(coeffs) > 1:
+                roots_x = np.roots(coeffs)
+                scale = max(1.0, sum(abs(c) for c in cfs))
+                cand = []
+                for z in roots_x:
+                    if abs(z.imag) > 1e-7:
+                        continue
+                    x = float(z.real)
+                    if x <= 0:
+                        continue
+                    r = 1.0 / x - 1.0
+                    if not (r == r) or r <= -1.0:
+                        continue
+                    # NPV 残差校验，剔除数值噪声根
+                    npv_at = sum(c / (1.0 + r) ** t for t, c in enumerate(cfs))
+                    if abs(npv_at) > 1e-4 * scale:
+                        continue
+                    cand.append(r)
+                cand.sort()
+                # 去重（相邻 <1e-6 视为同根）
+                for r in cand:
+                    if not roots_pct or abs(r * 100.0 - roots_pct[-1]) > 1e-3:
+                        roots_pct.append(r * 100.0)
+        except Exception:
+            roots_pct = []
+    n_roots = len(roots_pct)
+    if n_roots == 0:
+        note = "无实解：现金流无法求得合法的内部收益率（IRR 无法计算）"
+    elif n_roots >= 2:
+        shown = "、".join(f"{v:.2f}%" for v in roots_pct)
+        note = (f"多解：存在 {n_roots} 个内部收益率候选（{shown}）；"
+                f"现金流多次变号时 IRR 不唯一，结果仅供参考，请结合 NPV 判断")
+    else:
+        note = ""
+    return {
+        "irr": main_irr,
+        "n_roots": n_roots,
+        "roots_pct": roots_pct,
+        "sign_changes": sc,
+        "note": note,
+    }
+
+
 def temperature_loss_factor(peak_temp_c: float,
                             threshold_c: float = 25.0,
                             loss_per_degree_pct: float = 0.4) -> float:
@@ -395,6 +471,8 @@ def compute_project(p: dict, peak_temp_c: Optional[float] = None) -> dict:
     # IRR：折算残值；无残值时与旧 [-I, net...] 完全一致
     irr = irr_from_cashflows(cashflows)
     irr_pct = None if irr is None else irr * 100.0
+    # IRR 诊断（多解/无解提示）：只做提示，不改变上面 irr/irr_pct 主口径
+    diag = irr_diagnostics(cashflows)
     # 终端价值单独按折现率折现（NPV）；等于 cfs 的净现值（残值在末年折现）
     rate = p.get("discount_rate")
     rate = DEFAULT_DISCOUNT_RATE if rate is None else rate
@@ -427,6 +505,11 @@ def compute_project(p: dict, peak_temp_c: Optional[float] = None) -> dict:
         "first_net": nets[0],
         "total_net": sum(nets),
         "final_cum": cum[-1],
+        # IRR 诊断（多解/无解提示）：正常项目 note 为空串，不影响主口径数值
+        "irr_note": diag["note"],
+        "irr_roots_pct": diag["roots_pct"],
+        "irr_multi": diag["n_roots"] >= 2,
+        "sign_changes": diag["sign_changes"],
     }
 
 

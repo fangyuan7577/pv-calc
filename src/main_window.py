@@ -3320,11 +3320,17 @@ class MainWindow(QMainWindow):
                  else f"LCOE：{r['lcoe']:.4f} 元/kWh"),
                 f"末年累计现金流：{r['final_cum']:,.0f} 元",
             ]
+            # IRR 多解 / 无解提示（诊断，不改变主口径数值）：追加到结果文本与徽标 tooltip
+            _irr_note = r.get("irr_note") or ""
+            if _irr_note:
+                lines.append(f"⚠ {_irr_note}")
             self.result.setPlainText("\n".join(lines))
             self.result.setVisible(False)
 
             # 更新摘要卡片（突出核心指标）
             self.metric_irr.setText("—" if irr is None else f"{irr * 100:.2f}%")
+            if hasattr(self, "irr_badge"):
+                self.irr_badge.setToolTip(_irr_note or "")
             self.metric_payback.setText("无法回收" if payback is None else f"{payback:.2f} 年")
             self.metric_gen.setText(f"{r['first_gen']:,.0f} kWh")
             self.metric_net.setText(f"{r['first_net']:,.0f} 元")

@@ -18,6 +18,7 @@
 | F5 | 累计现金流 `cumₙ = −I + Σ net` | `cumulative_cashflow()` | `test_calculator.py::test_cumulative_cashflow_start_negative` |
 | F6 | 静态回收期（线性插值） | `static_payback()` | `test_calculator.py::test_payback_interpolation`、`test_negative_income_payback_none` |
 | F7 | IRR（NPV=0） | `calculate_irr()`（numpy_financial） | `test_calculator.py::test_irr_known_value`、`test_irr_zero_investment` |
+| F7b | IRR 多解 / 无解诊断（x=1/(1+r) 多项式求根 + 符号变化 + NPV 残差校验；不改主口径数值） | `irr_diagnostics()`；`compute_project()` 输出 `irr_note`/`irr_roots_pct`/`irr_multi`/`sign_changes` | `test_irr_diagnostics.py::test_normal_cashflow_single_root_no_note`、`test_multiple_roots_detected`、`test_no_real_solution_all_negative`、`test_compute_project_irr_unchanged_and_fields_present`；`test_gui_smoke.py::test_normal_project_has_no_irr_multisol_note` |
 | F8 | NPV `= −I + Σ net/(1+r)ⁿ` | `npv()` | `test_calculator.py::test_npv_zero_at_irr`、`test_npv_positive_when_return_exceeds_discount`、`test_npv_negative_when_investment_huge` |
 | F9 | 动态回收期（折现，线性插值） | `dynamic_payback()` | `test_calculator.py::test_dynamic_payback_later_than_static` |
 | F10 | LCOE `= (I + Σ O×(1+g_o)^(n-1)/(1+r)ⁿ)/(Σ Eₙ/(1+r)ⁿ)`（默认 g_o=0） | `lcoe(opex_growth_pct=)` | `test_calculator.py::test_lcoe_between_zero_and_price_and_decreasing_with_generation`；`test_growth.py::test_opex_growth_lowers_irr_and_raises_lcoe` |

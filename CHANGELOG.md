@@ -24,6 +24,9 @@
   - 目标 IRR 反算在带税/残值时改用二分法直接求 `compute_project` 的真实 IRR，保证反算结果与主模型逐位自洽（无税无残值时仍走闭式解，逐值不变）。
   - 报告参数表 / 假设卡片 / CSV（税盾、残值行）均同步。
 
+### 改进（核心口径，经用户授权）
+- **IRR 多解 / 无解显式提示**（审计 P2-9）：新增 `calculator.irr_diagnostics()`，用 `x=1/(1+r)` 把 IRR 化为多项式求根，统计合法候选根并做 NPV 残差校验。`compute_project` 新增 `irr_note`/`irr_roots_pct`/`irr_multi`/`sign_changes`。现金流多次变号（如 -,+,-）或多解时，主界面结果区与 IRR 徽标 tooltip、报告 CSV 给出「存在 N 个 IRR 候选，IRR 不唯一，请结合 NPV」提示；全负/无回报时提示「无实解」。**不改变主口径 IRR 数值**（常规单解项目输出逐值不变）。
+
 ---
 
 ## [v4.2] - 2026-12

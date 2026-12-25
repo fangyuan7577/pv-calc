@@ -81,3 +81,12 @@ def test_tax_residual_controls_wired_into_collect_and_result(win):
     # 残值 10% 进入 collect
     win.residual.setValue(10.0)
     assert win.collect()["residual_value_pct"] == 10.0
+
+
+def test_normal_project_has_no_irr_multisol_note(win):
+    """常规项目（单解）不应出现多解/无解提示，IRR 徽标无诊断 tooltip。"""
+    win.on_calc()
+    text = win.result.toPlainText()
+    assert "多解" not in text
+    assert "无实解" not in text
+    assert "IRR：" in text
