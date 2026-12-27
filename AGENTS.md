@@ -18,7 +18,7 @@
 ## 2. 环境与命令
 
 - 项目内 `.venv/`（Python 3.13，已装 `src/requirements.txt` + `src/requirements-dev.txt`）。测试在 `src/`，`pytest.ini` 也在 `src/`，`conftest.py` 已设 offscreen。
-- 测试：`cd src; ..\.venv\Scripts\python.exe -m pytest -q`（当前 **396 passed**）
+- 测试：`cd src; ..\.venv\Scripts\python.exe -m pytest -q`（当前 **455 passed**）
 - 打包：`.\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm pyinstaller.spec`
 - 升版本：`.\.venv\Scripts\python.exe bump_version.py <x.y.z>`（同步 `main_window.py` 与 `version_info.txt`）
 
