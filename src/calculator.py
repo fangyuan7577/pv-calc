@@ -2,6 +2,13 @@
 from typing import Optional
 import numpy_financial as npf
 
+# PowerPath 共享财务口径内核（vendor 副本，随包分发）
+from powerpath_core import cumulative_cashflow as _core_cumulative_cashflow
+from powerpath_core import discounted_payback as _core_discounted_payback
+from powerpath_core import lcoe as _core_lcoe
+from powerpath_core import npv as _core_npv
+from powerpath_core import payback as _core_payback
+
 
 def first_year_generation(capacity_kw: float, eq_hours: float, pr: float) -> float:
     """首年发电量(kWh) = 容量(kW) × 等效满发小时(h) × PR(0~1)"""
@@ -71,21 +78,15 @@ def yearly_net_income(generations, price, opex,
 
 
 def static_payback(investment, net_incomes) -> Optional[float]:
-    """
-    静态回收期(年)：累计净收益首次 >= 投资，线性插值。
-    无法回收返回 None。
+    """静态回收期(年)：累计净收益首次 >= 投资，线性插值。无法回收返回 None。
+
+    委托 powerpath-core 内核（cashflows[0]=-投资）；未回本 inf → None。
     """
     if investment <= 0:
         return None
-    cumulative = 0.0
-    for i, ni in enumerate(net_incomes):
-        prev = cumulative
-        cumulative += ni
-        if cumulative >= investment:
-            if ni <= 0:
-                return None
-            return i + (investment - prev) / ni
-    return None
+    cf = [-float(investment)] + [float(ni) for ni in net_incomes]
+    r = _core_payback(cf)
+    return None if r == float("inf") else r
 
 
 DEFAULT_DISCOUNT_RATE = 0.06   # 默认折现率（用于 NPV / 动态回收期），可在界面/报告调整
@@ -94,7 +95,7 @@ DEFAULT_DISCOUNT_RATE = 0.06   # 默认折现率（用于 NPV / 动态回收期�
 def npv(investment, net_incomes, rate: float = DEFAULT_DISCOUNT_RATE) -> Optional[float]:
     """净现值 NPV(元)：-I + Σ net_t/(1+r)^t，t 从 1 开始（年末）。
 
-    rate 为折现率（小数，如 0.06 表示 6%）。rate <= -1 视为非法返回 None。
+    委托 powerpath-core 内核；rate<=-1 或类型非法返回 None（与原行为一致）。
     """
     try:
         r = float(rate)
@@ -102,15 +103,18 @@ def npv(investment, net_incomes, rate: float = DEFAULT_DISCOUNT_RATE) -> Optiona
         return None
     if r <= -1.0:
         return None
-    pv = sum(ni / (1.0 + r) ** t for t, ni in enumerate(net_incomes, start=1))
-    return pv - float(investment)
+    cf = [-float(investment)] + [float(ni) for ni in net_incomes]
+    try:
+        return _core_npv(cf, r)
+    except ValueError:
+        return None
 
 
 def dynamic_payback(investment, net_incomes,
                     rate: float = DEFAULT_DISCOUNT_RATE) -> Optional[float]:
     """动态回收期(年)：折现后累计现金流首次 ≥ 投资，线性插值。无法回收返回 None。
 
-    与静态回收期的区别：把每年净收益按折现率折现后再累计（更保守）。
+    委托 powerpath-core 内核；rate<=-1 / investment<=0 返回 None。
     """
     try:
         r = float(rate)
@@ -118,16 +122,12 @@ def dynamic_payback(investment, net_incomes,
         return None
     if investment <= 0 or r <= -1.0:
         return None
-    cumulative = 0.0
-    for i, ni in enumerate(net_incomes):
-        prev = cumulative
-        disc = ni / (1.0 + r) ** (i + 1)
-        cumulative += disc
-        if cumulative >= investment:
-            if disc <= 0:
-                return None
-            return i + (investment - prev) / disc
-    return None
+    cf = [-float(investment)] + [float(ni) for ni in net_incomes]
+    try:
+        pb = _core_discounted_payback(cf, r)
+    except ValueError:
+        return None
+    return None if pb == float("inf") else pb
 
 
 def lcoe(investment, opex, generations,
@@ -138,6 +138,8 @@ def lcoe(investment, opex, generations,
     LCOE = (投资 + Σ 运维ₜ/(1+r)^t) / (Σ 发电量ₜ/(1+r)^t)
     运维按每年 opex 计，可带年增长率 opex_growth_pct（百分数，默认 0 表示恒定）。
     发电量折现之和 <= 0 时返回 None。
+
+    委托 powerpath-core 内核；opex_growth_pct 在本适配层展开成逐年数组。
     """
     try:
         r = float(rate)
@@ -146,13 +148,15 @@ def lcoe(investment, opex, generations,
     if r <= -1.0 or investment < 0:
         return None
     go = float(opex_growth_pct or 0.0) / 100.0
-    pv_cost = float(investment) + sum(
-        float(opex) * (1.0 + go) ** (t - 1) / (1.0 + r) ** t
-        for t in range(1, len(generations) + 1))
-    pv_gen = sum(g / (1.0 + r) ** t for t, g in enumerate(generations, start=1))
-    if pv_gen <= 0:
+    n = len(generations)
+    # 适配层：把运维年增长展开成逐年数组（core 不处理增长）
+    opex_yearly = [float(opex) * (1.0 + go) ** (t - 1) for t in range(1, n + 1)]
+    try:
+        v = _core_lcoe(float(investment), opex_yearly,
+                       [float(g) for g in generations], r)
+    except ValueError:
         return None
-    return pv_cost / pv_gen
+    return None if v == float("inf") else v
 
 
 def calculate_irr(investment, net_incomes) -> Optional[float]:
@@ -169,12 +173,10 @@ def calculate_irr(investment, net_incomes) -> Optional[float]:
     return float(r)
 # calculator.py 追加
 def cumulative_cashflow(investment, net_incomes):
-    """累计现金流：第 n 年 = -总投资 + Σ_{t=1..n} 净收益_t"""
-    out, s = [], -investment
-    for n in net_incomes:
-        s += n
-        out.append(s)
-    return out
+    """累计现金流：第 n 年 = -总投资 + Σ_{t=1..n} 净收益_t（委托 powerpath-core）。"""
+    cf = [-float(investment)] + [float(ni) for ni in net_incomes]
+    # core 的 cumulative 含 year0；原实现只返回运营年（去掉第 0 位）
+    return list(_core_cumulative_cashflow(cf))[1:]
 
 
 def depreciation_schedule(investment: float, depreciable_base_pct: float,

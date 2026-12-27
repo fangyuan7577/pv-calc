@@ -49,6 +49,9 @@ tests: src/test_*.py（17 个测试文件）
 
 ## 5. 自动改进循环结果
 
+### 2026-12-27 第八轮（接入 powerpath-core，工程整合）
+- **财务函数委托 powerpath-core**：`calculator.py` 的 `npv/static_payback/dynamic_payback/lcoe/cumulative_cashflow` 改为委托 vendor 的 `powerpath_core` 内核（`src/powerpath_core/`，逐字节复制自 core v0.1.0），公开签名/返回值不变；`opex_growth_pct` 在适配层展开成逐年数组；`None/inf/ValueError` 哨兵映射清楚；**`calculate_irr` 保持 `numpy_financial.irr` 不动**。新增 `test_vendor_core.py`（3 例：vendor 冒烟 + 委托等价 + 哨兵/非法 rate）。**452 测试逐值不变全绿**。
+
 ### 2026-12-27 第七轮（图表模块测试补齐，非核心口径）
 - **charts.py 补测**：新增 `test_charts_extra.py`（9 例），覆盖 Y 轴自适应（正数据留白不归零 / 全平 / 全 0 / 空输入）、双方案对比（两线+图例+回本竖线）、雷达图（N 维闭合 + 分数夹取 0~100、空标签不报错）、电价敏感度（None 跳过、X 刻度完整）、占位图（提示文字 + 轴隐藏）。不改任何绘图逻辑，仅补测试。用例 443 → 452 全绿。
 
