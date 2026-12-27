@@ -4,14 +4,36 @@
 `calculator.npv/static_payback/dynamic_payback/lcoe/cumulative_cashflow` 委托其内核。
 本文件守护：
   1. vendor 副本存在、可导入、版本 0.1.0、纯原语冒烟通过；
-  2. calculator 的公开函数委托 vendor 后结果一致（含哨兵映射 None/inf）。
+  2. calculator 的公开函数委托 vendor 后结果一致（含哨兵映射 None/inf）；
+  3. vendor 副本与 `VENDORED.sha256` 清单逐字节一致（防漂移）。
 
 注：pv-calc 的 vendor 采用顶层包名 `powerpath_core`（PyInstaller exe 自包含，唯一来源），
 与外部 editable core 同名，故本仓不做「外部 vs vendor」对比——那项由 wss-capopt 的
-独立命名空间 vendor 承担；vendor 副本逐字节一致性由 `VENDORED.md` 记录的复制流程保证。
+独立命名空间 vendor 承担；vendor 副本逐字节一致性由 `VENDORED.sha256` + 本测试守护。
 """
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pytest
+
+VENDOR_DIR = Path(__file__).resolve().parent / "powerpath_core"
+MANIFEST = VENDOR_DIR / "VENDORED.sha256"
+
+
+def test_vendor_bytes_identical_to_manifest():
+    """vendor 的 4 个文件与 VENDORED.sha256 清单逐字节一致。"""
+    assert MANIFEST.exists(), "缺少 VENDORED.sha256（由 powerpath-core scripts/sync_vendor.py 生成）"
+    expected = {}
+    for line in MANIFEST.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            h, name = line.split()
+            expected[name] = h
+
+    assert set(expected) == {"finance.py", "units.py", "__init__.py", "LICENSE"}
+    for name, want in expected.items():
+        got = hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest()
+        assert got == want, f"{name} 与清单不一致（vendor 被改动？请从 powerpath-core 重新同步）"
 
 
 def test_vendor_copy_is_importable():
