@@ -15,7 +15,7 @@
 |---|---|
 | 版本 | `4.2.0`（`main_window.py::APP_VERSION` 与 `version_info.txt` 一致，以 `bump_version.py --check` 为准）；v4.2 已发布（tag `v4.2`），本轮改动累积至 Unreleased |
 | 分支 | `main` |
-| 测试 | 435 个 `def test_`，`pytest -q` 全绿（2026-12-25 实跑 435 passed） |
+| 测试 | 452 个 `def test_`，`pytest -q` 全绿（2026-12-27 实跑 452 passed） |
 | 环境 | 项目内 `.venv/`（Python 3.13，`pip install -r src/requirements.txt -r src/requirements-dev.txt`）；测试在 `src/`，`pytest.ini` 也在 `src/`，conftest 已设 offscreen |
 | CI | `.github/workflows/build-windows.yml`：push main 只跑 pytest；打 `v*` 才 build + Release |
 | 基线自检 | `cd src; ..\.venv\Scripts\python.exe -m compileall .` 通过；中文源码无 `\ufffd` |
