@@ -1,9 +1,9 @@
 """powerpath-core vendor 副本的守护测试（pv-calc 接入用）。
 
-背景：pv-calc 通过 `src/powerpath_core/` vendor 一份 powerpath-core 0.1.0，
+背景：pv-calc 通过 `src/powerpath_core/` vendor 一份 powerpath-core 0.2.0，
 `calculator.npv/static_payback/dynamic_payback/lcoe/cumulative_cashflow` 委托其内核。
 本文件守护：
-  1. vendor 副本存在、可导入、版本 0.1.0、纯原语冒烟通过；
+  1. vendor 副本存在、可导入、版本 0.2.0、纯原语冒烟通过；
   2. calculator 的公开函数委托 vendor 后结果一致（含哨兵映射 None/inf）；
   3. vendor 副本与 `VENDORED.sha256` 清单逐字节一致（防漂移）。
 
@@ -32,14 +32,17 @@ def test_vendor_bytes_identical_to_manifest():
 
     assert set(expected) == {"finance.py", "units.py", "__init__.py", "LICENSE"}
     for name, want in expected.items():
-        got = hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest()
+        # 与 sync_vendor.py 的 sha256 口径一致：CRLF 归一化为 LF 再算 hash
+        got = hashlib.sha256(
+            (VENDOR_DIR / name).read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()
         assert got == want, f"{name} 与清单不一致（vendor 被改动？请从 powerpath-core 重新同步）"
 
 
 def test_vendor_copy_is_importable():
     import powerpath_core as v
 
-    assert v.__version__ == "0.1.0"
+    assert v.__version__ == "0.2.0"
     # 纯原语冒烟（与 core 测试一致的固定算例）
     assert v.npv([-100.0, 60.0, 60.0], 0.1) == pytest.approx(4.132231404958667)
     assert v.payback([-100.0, 60.0, 60.0]) == pytest.approx(1.6666666, rel=1e-5)
