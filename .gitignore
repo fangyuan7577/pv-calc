@@ -53,3 +53,8 @@ Thumbs.db
 *_临时*.md
 !docs/audit/*.md
 
+# ===== AI 协作过程文件（不入库）=====
+NEXT_PROMPT.md
+PROJECT_STATE.md
+*.log.err
+
