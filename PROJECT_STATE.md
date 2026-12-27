@@ -49,6 +49,9 @@ tests: src/test_*.py（17 个测试文件）
 
 ## 5. 自动改进循环结果
 
+### 2026-12-27 第五轮（工程健壮性，非核心口径）
+- **降级可见（AGENTS.md 7.5）**已完成：`main_window.py` 关键业务路径（风险模拟前参数校验、应用预设回填储能、读取储能配置、预设弹窗提示、风险模拟启动取参、自定义负荷曲线解析、读取装机容量、容配比浮层生成）中原本静默的 `except: pass` 改为 `applog.get_logger().warning(..., exc_info=True)`，异常可通过 `app.log` 追溯。**不改计算口径 / 回退逻辑 / 返回值**；纯样式·主题·草稿辅助等非关键路径保持 `pass`。新增 `test_degradation_visible.py`（4 例）。用例 435 → 439 全绿。
+
 ### 2026-12-25 第四轮（经用户授权，核心口径）
 - **IRR 多解 / 无解显式提示**已完成：`calculator.irr_diagnostics()`（x=1/(1+r) 多项式求根 + NPV 残差校验 + 符号变化），`compute_project` 输出 `irr_note`/`irr_roots_pct`/`irr_multi`/`sign_changes`（**不改主口径 irr/irr_pct 数值**）；`main_window` 结果区与 IRR 徽标 tooltip、`report_generator` CSV 均给出提示。新增 `test_irr_diagnostics.py`（7 例）+ GUI 例。用例 427 → 435 全绿。
 

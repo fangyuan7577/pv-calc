@@ -3150,7 +3150,8 @@ class MainWindow(QMainWindow):
             if getattr(self, "ls_panel", None) is not None:
                 self.ls_panel.apply_storage(preset.get("storage") or {})
         except Exception:
-            pass
+            applog.get_logger().warning(
+                "应用预设时回填储能配置失败", exc_info=True)
         self.on_calc()
         self._toast(f"已应用预设「{name}」并完成计算（含储能配置）", 4000)
 
@@ -3274,7 +3275,8 @@ class MainWindow(QMainWindow):
                            "请先修正左侧红字提示的参数，再做风险模拟。")
                 return
         except Exception:
-            pass
+            applog.get_logger().warning(
+                "风险模拟前参数校验失败，跳过校验直接进入", exc_info=True)
         if hasattr(self, "view_tabs"):
             self.view_tabs.setCurrentIndex(2)
 
@@ -3683,7 +3685,7 @@ class PresetManagerDialog(QDialog):
                 return preset_store.sanitize_storage(
                     self.owner.ls_panel.collect_storage())
         except Exception:
-            pass
+            applog.get_logger().warning("读取储能配置失败，回退空配置", exc_info=True)
         return preset_store.sanitize_storage({})
 
     # ---- 操作 a) 保存当前为新预设 ----
@@ -3799,7 +3801,7 @@ class PresetManagerDialog(QDialog):
         try:
             self.owner._toast(msg, 2500)
         except Exception:
-            pass
+            applog.get_logger().warning("预设弹窗提示发出失败", exc_info=True)
 
     def _warn(self, title: str, text: str):
         QMessageBox.warning(self, title, text)
@@ -4073,7 +4075,8 @@ class MonteCarloPanel(QWidget):
         try:
             self._params = self.owner.collect()
         except Exception:
-            pass
+            applog.get_logger().warning(
+                "风险模拟启动时读取当前参数失败", exc_info=True)
         n = int(self.sp_n.value())
         thr = float(self.sp_thr.value())
         dist = self.cmb_dist.currentData() or "triangular"
@@ -4830,7 +4833,12 @@ class LoadStoragePanel(QWidget):
                     hourly = [sum(vals[i:i + 4]) for i in range(0, 96, 4)]
                     return hourly, sum(hourly)
             except Exception:
-                pass
+                applog.get_logger().warning(
+                    "自定义负荷曲线解析失败，回退到模板负荷", exc_info=True)
+            else:
+                if vals and len(vals) not in (24, 96):
+                    applog.get_logger().warning(
+                        "自定义负荷曲线点数 %d 非 24/96，回退到模板负荷", len(vals))
         profile = list(load_storage.LOAD_PROFILES.get(
             self.cmb_profile.currentText(),
             load_storage.LOAD_PROFILES["工商业双峰"]))
@@ -4995,6 +5003,8 @@ class LoadStoragePanel(QWidget):
             cap = float(self.owner.collect().get("capacity") or 0.0)
         except Exception:
             cap = 0.0
+            applog.get_logger().warning(
+                "读取装机容量失败，容配比按 0 处理", exc_info=True)
         inv = float(self.sp_inv_kw.value())
         ratio = solar_model.dc_ac_ratio(cap, inv)
         if ratio is None:
@@ -5020,7 +5030,7 @@ class LoadStoragePanel(QWidget):
                     f"其中限发 {clip:,.0f} kWh（{pct:.2f}%）\n"
                     "铭牌比值 >1 不一定真削峰：实际出力受辐照与温度折损限制")
             except Exception:
-                pass
+                applog.get_logger().warning("容配比提示浮层生成失败", exc_info=True)
 
     # ---------------- 主流程 ----------------
     def maybe_auto_run(self):
