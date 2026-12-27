@@ -1,5 +1,7 @@
 # PowerPath Appraise · 光伏项目收益测算器 v4.2
 
+> 🧭 PowerPath 家族导航见 [powerpath-core/docs/FAMILY.md](https://github.com/fangyuan7577/powerpath-core/blob/main/docs/FAMILY.md)。
+
 > **定位：售前快速估算工具。** 面向光伏售前、销售与业主方的前期收益测算，
 > 用于机会筛选与客户沟通——**不构成设计、采购或融资依据**，不能替代 PVsyst/SAM 等工程仿真软件。
 >
